@@ -1,0 +1,33 @@
+{
+  "checked_on": "2026-12-21",
+  "method": "llm",
+  "how": "Venue's own website fetched once by an AI agent (no booking platforms fetched); short verbatim quotes kept as evidence.",
+  "venues": [
+    {"name": "Benu", "url": "https://www.benusf.com/reservations", "facts": [
+      {"field": "release_rule", "value": {"type": "rolling", "days_ahead": 30, "time_local": "10:00:00"}, "evidence": "they are released at 10:00 am each day up to 30 days in advance."}]},
+    {"name": "Good Good Culture Club", "url": "https://goodgoodcultureclub.com/pages/reservations-1", "facts": [
+      {"field": "release_rule", "value": {"type": "rolling", "days_ahead": 30, "time_local": "22:00:00"}, "evidence": "Reservations open 30 days before your desired date at 10 pm."},
+      {"field": "party_size", "value": {"min": 1, "max": 7, "note": "Larger groups: Ohana Table 8-20, Front Patio 7-16"}, "evidence": "Standard Reservations: Includes roofgarden, dining room, and bar1-7 guests"}]},
+    {"name": "Izakaya Rintaro", "url": "https://izakayarintaro.com/", "facts": [
+      {"field": "release_rule", "value": {"type": "rolling", "days_ahead": 28, "time_local": "10:00:00"}, "evidence": "Reservations are bookable through Resy up to 28 days in advance starting at 10:00 a.m."},
+      {"field": "walk_ins", "value": {"accepted": true, "note": "very limited"}, "evidence": "Walk-in seating is very limited."}]},
+    {"name": "Lazy Bear", "url": "https://www.lazybearsf.com/tickets/", "facts": [
+      {"field": "release_rule", "value": {"type": "monthly", "day_of_month": 15, "months_ahead": 1, "time_local": "10:00:00"}, "evidence": "Our tickets are released monthly on the 15th of each month at 10am for all dinners in the following calendar month."},
+      {"field": "party_size", "value": {"min": 1, "max": 6}, "evidence": "We serve our tasting menu Tuesday through Saturday to parties of 1 to 6 people"}]},
+    {"name": "Liholiho Yacht Club", "url": "https://lycsf.com/pages/reservations", "facts": [
+      {"field": "release_rule", "value": {"type": "rolling", "days_ahead": 30, "time_local": "22:00:00"}, "evidence": "Reservations open 30 days prior at 10 pm."},
+      {"field": "party_size", "value": {"min": 1, "max": 7, "note": "8-20 via separate group bookings"}, "evidence": "1-7 guests book here:"},
+      {"field": "walk_ins", "value": {"accepted": true, "note": "limited seats"}, "evidence": "We love walk-ins! We have limited seats for walk-ins."}]},
+    {"name": "Maria Isabel", "url": "https://www.mariaisabelsf.com/faq/", "facts": [
+      {"field": "release_rule", "value": {"type": "rolling", "days_ahead": 30, "time_local": "07:00:00"}, "evidence": "We release reservations at 7:00 AM, 30 days in advance on a rolling basis."},
+      {"field": "party_size", "value": {"min": 1, "max": 7, "note": "8+ contact the restaurant"}, "evidence": "Parties of up to 7 guests can book directly through OpenTable, subject to availability."},
+      {"field": "walk_ins", "value": {"accepted": true}, "evidence": "We welcome walk-ins whenever space allows."}]},
+    {"name": "San Ho Won", "url": "https://www.sanhowon.com/visit", "facts": [
+      {"field": "release_rule", "value": {"type": "rolling", "days_ahead": 29, "time_local": "10:00:00"}, "evidence": "Reservations are available up to 29 days in advance and released at 10:00 am each day."},
+      {"field": "walk_ins", "value": {"accepted": true, "note": "counter seating"}, "evidence": "we welcome walk-ins at our counter seating starting at 5:00 pm Tuesday through Friday and 4:30 pm Saturday and Sunday."}]},
+    {"name": "Pearl 6101", "url": "https://www.pearl6101.com/frequently-asked-questions", "facts": [
+      {"field": "release_rule", "value": {"type": "rolling", "days_ahead": 30, "time_local": null, "note": "release time not stated"}, "evidence": "Reservations can be made up to 30 days in advance."},
+      {"field": "party_size", "value": {"min": 1, "max": 6}, "evidence": "We are unable to accommodate any groups larger than six people."},
+      {"field": "walk_ins", "value": {"accepted": true, "note": "10 bar seats and a few tables"}, "evidence": "Yes, we have 10 seats at the bar and a few walk-in tables that are available on a first-come, first-served basis."}]}
+  ]
+}

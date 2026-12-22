@@ -1,0 +1,18 @@
+{
+  "checked_on": "2026-12-21",
+  "method": "llm",
+  "how": "Claude read the hours block on the restaurant's own homepage",
+  "venues": [
+    {
+      "name": "Adachi",
+      "url": "https://sushiadachi.com/",
+      "facts": [
+        {
+          "field": "opening_hours",
+          "value": {"osm": "We-Fr 11:30-13:45,17:30-21:00; Sa-Su 17:00-21:00; Mo-Tu off"},
+          "evidence": "Hours | Wednesday – 11:30AM – 1:45PM | 5:30PM – 9:00PM | Thursday … | Friday … | Saturday – 5:00PM – 9:00PM | Sunday – 5:00PM – 9:00PM (no Monday or Tuesday listed)"
+        }
+      ]
+    }
+  ]
+}

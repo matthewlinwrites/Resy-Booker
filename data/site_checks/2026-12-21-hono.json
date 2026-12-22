@@ -1,0 +1,23 @@
+{
+  "checked_on": "2026-12-21",
+  "method": "llm",
+  "how": "Claude read the hours block on the restaurant's own homepage",
+  "venues": [
+    {
+      "name": "Hono - Izakaya & Sushi",
+      "url": "https://honojapcuisine.com/",
+      "facts": [
+        {
+          "field": "opening_hours",
+          "value": {"osm": "Mo-Th 11:30-14:30,17:00-21:30; Fr 11:30-14:30,17:00-22:30; Sa 12:00-22:30; Su 12:00-21:30"},
+          "evidence": "Hours | Monday - Thursday 11:30am-2:30pm, 5:00pm-9:30pm | Friday 11:30am-2:30pm, 5:00pm-10:30pm | Saturday 12:00pm-10:30pm | Sunday 12:00pm- 9:30pm"
+        },
+        {
+          "field": "cuisine",
+          "value": {"groups": ["Japanese"], "tags": ["sushi", "izakaya"]},
+          "evidence": "premium sushi, small plates, and charcoal-grilled cooking ... izakaya-style setting"
+        }
+      ]
+    }
+  ]
+}

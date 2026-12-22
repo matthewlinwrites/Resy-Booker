@@ -1,0 +1,10 @@
+venue,city,platform,days_ahead,release_time_local,time_zone,schedule,review_status,last_reviewed,source_url,public_source_audit,verification_status,verified_on
+Georgia Boy,Atlanta,resy,27,12:00:00,America/New_York,,Verified,2026-12-16,https://www.georgiaboyatl.com/the-experience,Matched,verified,2026-12-17
+Bottega,Birmingham,resy,27,10:00:00,America/Chicago,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Liath,Blackrock,sevenrooms,41,09:00:00,Europe/Dublin,,Verified,2026-12-16,https://www.liathrestaurant.com/reservations,Matched,verified,2026-12-17
+Liath,Blackrock,tock,42,09:00:00,Europe/Dublin,,Unresolved,2026-12-16,https://www.liathrestaurant.com/reservations,Unverifiable,not_yet_verified,
+Sushi Nishinokaze,Montréal,resy,29,00:00:00,America/Toronto,,Verified,2026-12-16,https://resy.com/cities/montreal-qc/venues/sushi-nishinokaze?date=2025-05-26,Matched,verified,2026-12-17
+Jupiter,New York City,resy,59,00:00:00,America/New_York,,Verified,2026-12-16,https://resy.com/cities/new-york-ny/venues/jupiter?date=2026-12-11&seats=2,Unverifiable,not_yet_verified,
+Lazy Bear,San Francisco,tock,,10:00:00,America/Los_Angeles,15th of each month for the following month,Verified,2026-12-16,https://www.lazybearsf.com/tickets/,Matched,verified,2026-12-17
+Pearl 6101,San Francisco,resy,29,21:30:00,America/Los_Angeles,,Partial,2026-12-16,https://resy.com/cities/san-francisco-ca/venues/pearl,Unverifiable,not_yet_verified,
+Roux 30A,Santa Rosa Beach,resy,89,,,,Partial,2026-12-16,https://resy.com/cities/santa-rosa-beach-fl/venues/roux-30a,Unverifiable,not_yet_verified,

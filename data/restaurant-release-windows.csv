@@ -1,0 +1,148 @@
+venue,city,platform,days_ahead,release_time_local,time_zone,schedule,review_status,last_reviewed,source_url,public_source_audit,verification_status,verified_on
+Georgia Boy,Atlanta,resy,27,12:00:00,America/New_York,,Verified,2026-12-16,https://www.georgiaboyatl.com/the-experience,Matched,verified,2026-12-17
+Hayakawa,Atlanta,resy,29,18:00:00,America/New_York,,Partial,2026-12-16,https://www.hayakawaatl.com/contact,Unverifiable,not_yet_verified,
+Southern Belle,Atlanta,resy,27,12:00:00,America/New_York,,Partial,2026-12-16,https://resy.com/cities/atlanta-ga/venues/southern-belle,Unverifiable,not_yet_verified,
+The Urban Oyster,Baltimore,resy,27,09:00:00,America/New_York,,Verified,2026-12-16,https://resy.com/cities/baltimore-md/venues/the-urban-oyster,Unverifiable,not_yet_verified,
+Bottega,Birmingham,resy,27,10:00:00,America/Chicago,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Chez Fonfon,Birmingham,resy,13,10:00:00,America/Chicago,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Liath,Blackrock,sevenrooms,41,09:00:00,Europe/Dublin,,Verified,2026-12-16,https://www.liathrestaurant.com/reservations,Matched,verified,2026-12-17
+Liath,Blackrock,tock,42,09:00:00,Europe/Dublin,,Unresolved,2026-12-16,https://www.liathrestaurant.com/reservations,Unverifiable,not_yet_verified,
+Desnuda Cocina & Bar,Boston,resy,0,10:00:00,America/New_York,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Louis Corner,Boston,resy,0,10:00:00,America/New_York,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Sarma,Boston,resy,29,10:00:00,America/New_York,,Verified,2026-12-16,https://www.sarmarestaurant.com/,Matched,verified,2026-12-17
+ZURiTO,Boston,resy,29,10:00:00,America/New_York,,Verified,2026-12-16,https://www.zuritoboston.com/location/zurito/,Matched,verified,2026-12-17
+Arthur,Brooklyn,resy,13,09:00:00,America/New_York,,Verified,2026-12-16,https://resy.com/cities/new-york-ny/venues/arthur-ny,Matched,verified,2026-12-17
+Hart's,Brooklyn,resy,13,12:00:00,America/New_York,,Verified,2026-12-16,https://resy.com/cities/new-york-ny/venues/harts,Corrected,corrected,2026-12-17
+Honey Road,Burlington,resy,59,07:00:00,America/New_York,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Merci,Charleston,resy,6,09:30:00,America/New_York,,Verified,2026-12-16,https://www.mercichs.com/contact,Matched,verified,2026-12-17
+The Ordinary,Charleston,resy,27,12:00:00,America/New_York,,Verified,2026-12-16,https://eattheordinary.com/reservations/,Matched,verified,2026-12-17
+Au Cheval,Chicago,resy,13,09:00:00,America/Chicago,,Verified,2026-12-16,https://www.auchevaldiner.com/chicago/res,Matched,verified,2026-12-17
+Ciccio Mio,Chicago,resy,20,09:00:00,America/Chicago,,Verified,2026-12-16,https://www.cicciomio.com/res,Matched,verified,2026-12-17
+Maxwells Trading,Chicago,resy,20,07:00:00,America/Chicago,,Verified,2026-12-16,https://www.maxwellstrading.com/frequently-asked-questions,Matched,verified,2026-12-17
+Smyth,Chicago,tock,90,12:00:00,America/Chicago,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Carbone,Dallas,resy,29,10:00:00,America/Chicago,,Verified,2026-12-16,https://resy.com/cities/dallas-fort-worth-tx/venues/carbone-dallas,Unverifiable,not_yet_verified,
+San Morello,Detroit,resy,29,10:00:00,America/New_York,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Ristorante Paoletti,Highlands,resy,29,10:00:00,America/New_York,,Partial,2026-12-16,https://paolettis.com/visit,Unverifiable,not_yet_verified,
+Sardelli's Italian Steakhouse,Hollywood,resy,59,00:00:00,America/New_York,,Verified,2026-12-16,https://resy.com/cities/hollywood-fl/venues/sardellis-italian-steakhouse,Unverifiable,not_yet_verified,
+Estro,Hong Kong,sevenrooms,29,10:00:00,Asia/Hong_Kong,,Verified,2026-12-16,https://estro.hk/,Corrected,corrected,2026-12-17
+J.C. Holdway,Knoxville,resy,29,12:00:00,America/New_York,,Verified,2026-12-16,https://www.jcholdway.com/faq,Matched,verified,2026-12-17
+American Beauty,Los Angeles,resy,29,17:00:00,America/Los_Angeles,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Angelini Osteria,Los Angeles,resy,59,10:00:00,America/Los_Angeles,,Verified,2026-12-16,https://resy.com/cities/los-angeles-ca/venues/angelini-osteria,Unverifiable,not_yet_verified,
+Barsha,Los Angeles,resy,29,16:00:00,America/Los_Angeles,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Donna's,Los Angeles,resy,27,10:00:00,America/Los_Angeles,,Verified,2026-12-16,https://www.donnasla.com/faqs,Matched,verified,2026-12-17
+Felix Trattoria,Los Angeles,resy,6,10:00:00,America/Los_Angeles,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Funke,Los Angeles,resy,6,09:00:00,America/Los_Angeles,,Verified,2026-12-16,https://www.funkela.com/need-to-know,Matched,verified,2026-12-17
+Kusano,Los Angeles,resy,9,00:00:00,America/Los_Angeles,,Verified,2026-12-16,https://resy.com/cities/culver-city-ca/venues/kusano,Unverifiable,not_yet_verified,
+Ladyhawk,Los Angeles,resy,29,12:00:00,America/Los_Angeles,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Little Fish Melrose Hill,Los Angeles,resy,13,08:00:00,America/Los_Angeles,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Lucia,Los Angeles,resy,13,18:00:00,America/Los_Angeles,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Morihiro,Los Angeles,resy,29,18:30:00,America/Los_Angeles,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+MUSE Santa Monica,Los Angeles,resy,13,09:00:00,America/Los_Angeles,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Quarter Sheets,Los Angeles,resy,13,09:00:00,America/Los_Angeles,,Verified,2026-12-16,https://www.quartersheetspizza.com/dine-in,Matched,verified,2026-12-17
+Wilde’s,Los Angeles,resy,13,10:00:00,America/Los_Angeles,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Neutral Ground Bar + Kitchen,McLean,resy,2,15:00:00,America/New_York,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Aviv,Miami,resy,29,10:00:00,America/New_York,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Chateau ZZ's,Miami,resy,29,10:00:00,America/New_York,,Verified,2026-12-16,https://resy.com/cities/mia/venues/chateau-zzs,Unverifiable,not_yet_verified,
+Contessa Miami,Miami,resy,29,10:00:00,America/New_York,,Verified,2026-12-16,https://resy.com/cities/miami-fl/venues/contessa-miami,Unverifiable,not_yet_verified,
+Sunny’s Steakhouse,Miami,resy,29,12:00:00,America/New_York,,Verified,2026-12-16,https://blog.resy.com/2026/07/how-to-get-into-sunnys-miami/,Matched,verified,2026-12-17
+Carbone Miami Beach,Miami Beach,resy,29,10:00:00,America/New_York,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Moccione,Montréal,resy,13,08:00:00,America/Toronto,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Sushi Nishinokaze,Montréal,resy,29,00:00:00,America/Toronto,,Verified,2026-12-16,https://resy.com/cities/montreal-qc/venues/sushi-nishinokaze?date=2025-05-26,Matched,verified,2026-12-17
+The Pearl,Nantucket,resy,13,10:00:00,America/New_York,,Verified,2026-12-16,https://www.pearlnantucket.com/,Matched,verified,2026-12-17
+Ciccio,Napa,resy,59,16:30:00,America/Los_Angeles,,Partial,2026-12-16,https://resy.com/cities/napa-ca/venues/ciccio-napa-valley/,Unverifiable,not_yet_verified,
+Dolfy's,New Orleans,resy,20,10:00:00,America/Chicago,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Paladar 511,New Orleans,resy,29,22:00:00,America/Chicago,,Partial,2026-12-16,https://resy.com/cities/new-orleans-la/venues/paladar-511,Unverifiable,not_yet_verified,
+4 Charles Prime Rib,New York City,resy,20,09:00:00,America/New_York,,Verified,2026-12-16,https://www.nycprimerib.com/res,Matched,verified,2026-12-17
+63 Clinton,New York City,resy,20,00:00:00,America/New_York,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Aldo Sohm Wine Bar,New York City,resy,13,03:30:00,America/New_York,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Ariari,New York City,resy,13,00:00:00,America/New_York,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Babbo Ristorante e Enoteca,New York City,resy,27,00:00:00,America/New_York,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Bonnie's,New York City,resy,12,11:00:00,America/New_York,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Cafe Mado,New York City,resy,29,17:30:00,America/New_York,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Carbone,New York City,resy,29,10:00:00,America/New_York,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Cervo’s,New York City,resy,13,12:00:00,America/New_York,,Verified,2026-12-16,https://resy.com/cities/new-york-ny/venues/cervos?venueId=1385,Matched,verified,2026-12-17
+Claud,New York City,resy,13,09:00:00,America/New_York,,Verified,2026-12-16,https://www.claudnyc.com/location/claud-nyc/,Matched,verified,2026-12-17
+COQODAQ,New York City,resy,13,10:00:00,America/New_York,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+COTE 550,New York City,resy,13,10:00:00,America/New_York,,Verified,2026-12-16,https://resy.com/cities/new-york-ny/venues/cote-550,Unverifiable,not_yet_verified,
+Crevette,New York City,resy,20,12:00:00,America/New_York,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Crown Shy,New York City,resy,27,05:30:00,America/New_York,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Dame,New York City,resy,20,12:00:00,America/New_York,,Verified,2026-12-16,https://www.damenewyork.com/reserve,Matched,verified,2026-12-17
+Family Meal at Blue Hill,New York City,resy,27,00:00:00,America/New_York,,Verified,2026-12-16,https://resy.com/cities/new-york-ny/venues/family-meal-at-blue-hill,Unverifiable,not_yet_verified,
+Foxface Natural,New York City,resy,20,23:15:00,America/New_York,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Golden Diner,New York City,resy,29,00:00:00,America/New_York,,Verified,2026-12-16,https://www.goldendinerny.com/dine,Matched,verified,2026-12-17
+Gramercy Tavern,New York City,opentable,27,12:00:00,America/New_York,,Verified,2026-12-16,https://www.gramercytavern.com/reservations/,Corrected,corrected,2026-12-17
+Her Name is Han,New York City,resy,29,14:30:00,America/New_York,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+House Restaurant,New York City,resy,29,12:00:00,America/New_York,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Iara,New York City,resy,13,12:00:00,America/New_York,,Verified,2026-12-16,https://resy.com/cities/new-york-ny/venues/iara,Unverifiable,not_yet_verified,
+Ito,New York City,resy,20,12:00:00,America/New_York,,Partial,2026-12-16,https://www.ito-omakase.com/location,Unverifiable,not_yet_verified,
+Jua,New York City,resy,20,18:00:00,America/New_York,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Jupiter,New York City,resy,59,00:00:00,America/New_York,,Verified,2026-12-16,https://resy.com/cities/new-york-ny/venues/jupiter?date=2026-12-11&seats=2,Unverifiable,not_yet_verified,
+Kinjo,New York City,resy,27,17:30:00,America/New_York,,Partial,2026-12-16,https://www.kinjodumbo.com/,Unverifiable,not_yet_verified,
+Kisa,New York City,resy,14,00:00:00,America/New_York,,Verified,2026-12-16,https://blog.resy.com/2024/09/how-to-get-into-kisa-nyc/,Corrected,corrected,2026-12-17
+Kono,New York City,resy,19,17:30:00,America/New_York,,Partial,2026-12-16,https://resy.com/cities/new-york-ny/venues/kono,Unverifiable,not_yet_verified,
+konya NYC,New York City,resy,13,21:30:00,America/New_York,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+La Lanterna di Vittorio,New York City,resy,59,10:00:00,America/New_York,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Lobster Club,New York City,resy,29,10:00:00,America/New_York,,Verified,2026-12-16,https://resy.com/cities/new-york-ny/venues/the-lobster-club,Unverifiable,not_yet_verified,
+Locanda Verde Hudson Yards,New York City,resy,20,10:00:00,America/New_York,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Miss Ada,New York City,resy,13,09:00:00,America/New_York,,Verified,2026-12-16,https://www.missadanyc.com/reservations,Matched,verified,2026-12-17
+Mokyo,New York City,resy,20,00:00:00,America/New_York,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Monkey Bar,New York City,resy,20,09:00:00,America/New_York,,Verified,2026-12-16,https://www.nycmonkeybar.com/about,Matched,verified,2026-12-17
+Odre,New York City,resy,2,17:30:00,America/New_York,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Oriana,New York City,resy,13,09:00:00,America/New_York,,Verified,2026-12-16,https://www.oriananewyork.com/faqs,Matched,verified,2026-12-17
+Penny,New York City,resy,13,09:00:00,America/New_York,,Verified,2026-12-16,https://resy.com/cities/new-york-ny/venues/penny,Matched,verified,2026-12-17
+Raf's,New York City,resy,13,09:00:00,America/New_York,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Raoul's,New York City,resy,29,15:00:00,America/New_York,,Partial,2026-12-16,https://resy.com/cities/new-york-ny/venues/raoulsrestaurant,Unverifiable,not_yet_verified,
+Rolo's,New York City,resy,27,10:00:00,America/New_York,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Sadelle’s,New York City,resy,29,10:00:00,America/New_York,,Verified,2026-12-16,https://sadelles.com/new-york,Matched,verified,2026-12-17
+Semma,New York City,sevenrooms,15,09:00:00,America/New_York,,Verified,2026-12-16,https://www.sevenrooms.com/explore/semma/reservations/create/search/,Unverifiable,not_yet_verified,
+Smithereens,New York City,resy,13,10:00:00,America/New_York,,Verified,2026-12-16,https://resy.com/cities/new-york-ny/venues/smithereens,Unverifiable,not_yet_verified,
+Soba Ulala,New York City,resy,13,00:00:00,America/New_York,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Somssi,New York City,resy,13,10:00:00,America/New_York,,Verified,2026-12-16,https://somssi.nyc/about,Matched,verified,2026-12-17
+Sushi Nakazawa,New York City,resy,13,12:00:00,America/New_York,,Verified,2026-12-16,https://resy.com/cities/new-york-ny/venues/sushi-nakazawa,Unverifiable,not_yet_verified,
+Sushi Oku,New York City,resy,20,10:00:00,America/New_York,,Verified,2026-12-16,https://www.sushioku.com/reservations,Matched,verified,2026-12-17
+Tatiana by Kwame Onwuachi,New York City,resy,27,12:00:00,America/New_York,,Verified,2026-12-16,https://blog.resy.com/2023/02/how-to-get-into-tatiana/,Matched,verified,2026-12-17
+The Grill,New York City,resy,29,10:00:00,America/New_York,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Theodora,New York City,resy,29,09:00:00,America/New_York,,Verified,2026-12-16,https://blog.resy.com/2024/08/how-to-get-into-theodora/,Matched,verified,2026-12-17
+Torrisi,New York City,resy,29,12:00:00,America/New_York,,Partial,2026-12-16,https://torrisinyc.com/,Unverifiable,not_yet_verified,
+Txikito,New York City,resy,13,06:00:00,America/New_York,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Upland,New York City,resy,27,00:00:00,America/New_York,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Uzuki,New York City,resy,20,10:00:00,America/New_York,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Via Carota,New York City,resy,29,10:00:00,America/New_York,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Yamada,New York City,resy,19,17:30:00,America/New_York,,Partial,2026-12-16,https://resy.com/cities/new-york-ny/venues/yamada,Unverifiable,not_yet_verified,
+The Carriage House,Newport,resy,59,,,,Partial,2026-12-16,https://resy.com/cities/newport-ri/venues/elms-carriage-house-presented-by-stoneacre,Unverifiable,not_yet_verified,
+Gyukatsu Rose,Orlando,resy,13,15:00:00,America/New_York,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Table Culture Provisions,Petaluma,resy,89,05:00:00,America/Los_Angeles,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Dizengoff,Philadelphia,resy,27,11:00:00,America/New_York,,Verified,2026-12-16,https://resy.com/cities/philadelphia-pa/venues/dizengoff?venueId=74316,Unverifiable,not_yet_verified,
+Royal Sushi & Izakaya,Philadelphia,resy,29,18:00:00,America/New_York,,Partial,2026-12-16,https://royalizakaya.com/sushi.html,Unverifiable,not_yet_verified,
+Zahav,Philadelphia,resy,6,11:00:00,America/New_York,,Partial,2026-12-16,https://www.zahavrestaurant.com/about,Matched,verified,2026-12-17
+Pusadee's Garden,Pittsburgh,resy,29,07:00:00,America/New_York,,Verified,2026-12-16,https://pusadeesgarden.com/info/,Matched,verified,2026-12-17
+Jacqueline,Portland,resy,29,05:00:00,America/Los_Angeles,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Benu,San Francisco,sevenrooms,29,10:00:00,America/Los_Angeles,,Verified,2026-12-16,https://www.benusf.com/reservations,Corrected,corrected,2026-12-17
+Good Good Culture Club,San Francisco,resy,29,22:00:00,America/Los_Angeles,,Verified,2026-12-16,https://goodgoodcultureclub.com/pages/reservations-1,Matched,verified,2026-12-17
+Izakaya Rintaro,San Francisco,resy,27,10:00:00,America/Los_Angeles,,Verified,2026-12-16,https://izakayarintaro.com/,Matched,verified,2026-12-17
+Lazy Bear,San Francisco,tock,,10:00:00,America/Los_Angeles,15th of each month for the following month,Verified,2026-12-16,https://www.lazybearsf.com/tickets/,Matched,verified,2026-12-17
+Liholiho Yacht Club,San Francisco,resy,29,22:00:00,America/Los_Angeles,,Verified,2026-12-16,https://lycsf.com/pages/reservations,Matched,verified,2026-12-17
+Maria Isabel,San Francisco,opentable,29,07:00:00,America/Los_Angeles,,Verified,2026-12-16,https://www.mariaisabelsf.com/faq/,Corrected,corrected,2026-12-17
+Pearl 6101,San Francisco,resy,29,21:30:00,America/Los_Angeles,,Partial,2026-12-16,https://resy.com/cities/san-francisco-ca/venues/pearl,Unverifiable,not_yet_verified,
+San Ho Won,San Francisco,sevenrooms,28,10:00:00,America/Los_Angeles,,Verified,2026-12-16,https://www.sanhowon.com/visit,Corrected,corrected,2026-12-17
+The Big Four,San Francisco,sevenrooms,14,00:00:00,America/Los_Angeles,,Verified,2026-12-16,https://www.sevenrooms.com/explore/bigfour/reservations/create/search,Unverifiable,not_yet_verified,
+Roux 30A,Santa Rosa Beach,resy,89,,,,Partial,2026-12-16,https://resy.com/cities/santa-rosa-beach-fl/venues/roux-30a,Unverifiable,not_yet_verified,
+L'Oursin,Seattle,resy,59,21:30:00,America/Los_Angeles,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Shiro’s Sushi,Seattle,resy,29,04:30:00,America/Los_Angeles,,Partial,2026-12-16,https://shiros.com/reservations/,Unverifiable,not_yet_verified,
+SoLo Farm & Table,South Londonderry,resy,29,10:00:00,America/New_York,,Verified,2026-12-16,https://resy.com/cities/south-londonderry-vt-vt/venues/solo-farm-and-table,Matched,verified,2026-12-17
+VELE,Springfield,resy,44,21:30:00,America/Chicago,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Liam's Restaurant,Thomasville,resy,89,17:30:00,America/New_York,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Wynona,Toronto,resy,59,17:00:00,America/Toronto,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Trattoria Stella,Traverse City,resy,29,10:00:00,America/New_York,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+AnnaLena,Vancouver,resy,29,09:00:00,America/Vancouver,,Verified,2026-12-16,https://www.annalena.ca/aboutus,Matched,verified,2026-12-17
+Kissa Tanto,Vancouver,tock,29,00:00:00,America/Vancouver,,Verified,2026-12-16,https://www.kissatanto.com/,Corrected,corrected,2026-12-17
+Dōgon,Washington DC,resy,27,17:00:00,America/New_York,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Omakase at Barracks Row,Washington DC,resy,13,00:01:00,America/New_York,,Verified,2026-12-16,https://omakasedc.com/faq,Matched,verified,2026-12-17
+Pineapple and Pearls,Washington DC,resy,29,17:00:00,America/New_York,,Unresolved,2026-12-16,,Unverifiable,not_yet_verified,
+Rasika West End,Washington DC,resy,89,11:30:00,America/New_York,,Partial,2026-12-16,https://resy.com/cities/washington-dc/venues/rasika-west-end,Unverifiable,not_yet_verified,
+Sushi Nakazawa DC,Washington DC,resy,13,12:00:00,America/New_York,,Verified,2026-12-16,https://resy.com/cities/washington-dc/venues/sushi-nakazawa-dc,Matched,verified,2026-12-17
+The Occidental,Washington DC,resy,27,00:00:00,America/New_York,,Verified,2026-12-16,https://blog.resy.com/the-one-who-keeps-the-book/toughest-restaurant-reservations-dc/,Corrected,corrected,2026-12-17
+Alinea,Chicago,opentable,,11:00:00,America/Chicago,15th of each month for the month two months ahead (subject to change),Verified,2026-12-18,https://www.alinearestaurant.com/faq,Matched,verified,2026-12-18
+Ever,Chicago,opentable,,09:00:00,America/Chicago,"First Tuesday of each month, typically 2–3 months ahead",Verified,2026-12-18,https://www.ever-restaurant.com/faq/,Matched,verified,2026-12-18
+Kasama,Chicago,opentable,41,12:00:00,America/Chicago,Rolling 6 weeks (42 calendar days),Verified,2026-12-18,https://www.kasamachicago.com/reservations,Matched,verified,2026-12-18
+Oriole,Chicago,tock,89,,,Rolling 90 calendar days; clock time not disclosed,Partial,2026-12-18,https://www.oriolechicago.com/faq,Unverifiable,not_yet_verified,

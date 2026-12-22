@@ -1,20 +1,33 @@
-import { useState } from 'react'
-import { api } from './api'
-import type { Reviewer } from './reviewer'
+import { useEffect, useState } from 'react'
+import { api, type Submission } from './api'
 
-/** "Missing a place?" Paste its Resy link and address; we never open the link, only read it. */
-export default function AddVenue({ reviewer, onAdded }: { reviewer: Reviewer; onAdded: (id: string) => void }) {
+const STATUS: Record<Submission['status'], string> = {
+  pending: 'waiting for approval',
+  approved: 'approved',
+  rejected: 'not added',
+}
+
+/**
+ * "Missing a place?" Paste its Resy link and address; we never open the link, only read it.
+ * It goes to an admin, and shows up in search once they approve it.
+ */
+export default function AddVenue({ onSuggested }: { onSuggested: () => void }) {
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
   const [url, setUrl] = useState('')
   const [address, setAddress] = useState('')
   const [msg, setMsg] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [mine, setMine] = useState<Submission[]>([])
+
+  useEffect(() => {
+    if (open) api.mySubmissions().then(setMine).catch(() => {})
+  }, [open])
 
   if (!open)
     return (
       <button className="link small" onClick={() => setOpen(true)}>
-        Missing a Resy restaurant? Add it
+        Missing a Resy restaurant? Suggest it
       </button>
     )
 
@@ -26,17 +39,17 @@ export default function AddVenue({ reviewer, onAdded }: { reviewer: Reviewer; on
         setBusy(true)
         setMsg(null)
         try {
-          const r = await api.addVenue(reviewer.key, {
+          const s = await api.suggestVenue({
             name,
-            resy_url: /^https?:\/\//.test(url.trim()) ? url.trim() : `https://${url.trim()}`,
+            resy_url: url.trim(),
             address,
-            reviewer: reviewer.name || 'Table for Two user',
           })
-          setMsg(r.created ? `Added in ${r.city}.` : `Already here (${r.city}); confirmed.`)
+          setMsg(`${s.name} sent for approval. It shows up in search once an admin approves it.`)
+          setMine((xs) => [s, ...xs])
           setName('')
           setUrl('')
           setAddress('')
-          onAdded(r.venue_id)
+          onSuggested()
         } catch (err) {
           setMsg(err instanceof Error ? err.message : String(err))
         } finally {
@@ -44,10 +57,13 @@ export default function AddVenue({ reviewer, onAdded }: { reviewer: Reviewer; on
         }
       }}
     >
-      <b className="small">Add a Resy restaurant</b>
+      <b className="small">Suggest a Resy restaurant</b>
       <input placeholder="Name, e.g. Hono" value={name} onChange={(e) => setName(e.target.value)} required />
       <input
-        placeholder="Resy link, e.g. resy.com/cities/campbell-ca/venues/hono"
+        type="url"
+        placeholder="Resy link, e.g. https://resy.com/cities/campbell-ca/venues/hono"
+        pattern="\s*https://resy\.com/.+"
+        title="Must start with https://resy.com/"
         value={url}
         onChange={(e) => setUrl(e.target.value)}
         required
@@ -56,17 +72,31 @@ export default function AddVenue({ reviewer, onAdded }: { reviewer: Reviewer; on
         placeholder="Street address, e.g. 33 S Central Ave, Campbell, CA"
         value={address}
         onChange={(e) => setAddress(e.target.value)}
+        minLength={5}
         required
       />
       <div className="actions">
         <button className="primary" disabled={busy}>
-          {busy ? 'Adding…' : 'Add'}
+          {busy ? 'Sending…' : 'Send for approval'}
         </button>
         <button type="button" className="link" onClick={() => setOpen(false)}>
           Close
         </button>
       </div>
-      {msg && <p className="small muted">{msg}</p>}
+      {msg && (
+        <p className="small muted" role="status">
+          {msg}
+        </p>
+      )}
+      {mine.length > 0 && (
+        <ul className="suggested small">
+          {mine.map((s) => (
+            <li key={s.id}>
+              {s.name} <span className="muted">· {STATUS[s.status]}{s.note && `: ${s.note}`}</span>
+            </li>
+          ))}
+        </ul>
+      )}
     </form>
   )
 }

@@ -9,10 +9,12 @@ from typing import Any
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
     Date,
     DateTime,
     Float,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     Text,
@@ -259,4 +261,91 @@ class Booking(Base):
     resy_url: Mapped[str | None] = mapped_column(Text)
     google_event_id: Mapped[str | None] = mapped_column(Text)
     google_link: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = _now_col()
+
+
+class VenueSubmission(Base):
+    """A restaurant someone suggested. It becomes a Venue only when an admin approves it."""
+
+    __tablename__ = "venue_submissions"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'approved', 'rejected')", name="ck_venue_submissions_status"
+        ),
+        # The same restaurant can wait only once, however many people suggest it.
+        Index(
+            "uq_venue_submissions_pending_resy_id",
+            "resy_id",
+            unique=True,
+            postgresql_where=text("status = 'pending'"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    submitted_by: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    resy_url: Mapped[str] = mapped_column(Text, nullable=False)  # canonical
+    resy_id: Mapped[str] = mapped_column(Text, nullable=False)
+    address: Mapped[str] = mapped_column(Text, nullable=False)
+    website: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text, nullable=False, server_default="pending")
+    note: Mapped[str | None] = mapped_column(Text)  # why it was rejected, for the submitter
+    reviewed_by: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL")
+    )
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    venue_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("venues.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = _now_col()
+
+
+class SharedList(Base):
+    """Places a few people want to try, e.g. "Want to try" or "Tahoe trip". Members only."""
+
+    __tablename__ = "lists"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    owner_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    # SHA-256 of the one open invite link, cleared when someone uses it.
+    invite_hash: Mapped[str | None] = mapped_column(Text, unique=True)
+    invite_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = _now_col()
+
+
+class ListMember(Base):
+    __tablename__ = "list_members"
+
+    list_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("lists.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    created_at: Mapped[datetime] = _now_col()
+
+
+class ListPick(Base):
+    """One member wants to try one place. A place is on the list while anyone still picks it,
+    and someone who leaves takes their picks with them."""
+
+    __tablename__ = "list_picks"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["list_id", "user_id"],
+            ["list_members.list_id", "list_members.user_id"],
+            ondelete="CASCADE",
+        ),
+    )
+
+    list_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    venue_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("venues.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[int] = mapped_column(Integer, primary_key=True)
     created_at: Mapped[datetime] = _now_col()

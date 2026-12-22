@@ -8,10 +8,6 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     log_json: bool = False
 
-    # Write endpoints (manual claims, review actions) require this header value.
-    # Local development key only; set a real secret in any shared deployment.
-    reviewer_key: str = "dev-reviewer-key"
-
     # Worker / queue
     worker_poll_seconds: float = 1.0
     job_visibility_timeout_seconds: int = 300
@@ -46,6 +42,9 @@ class Settings(BaseSettings):
     # Who may create an account: comma-separated emails. Empty lets anyone register, which is
     # only sensible on localhost.
     allowed_emails: str = ""
+    # Who approves suggested restaurants: comma-separated account emails. Empty means nobody can.
+    # Emails aren't verified at sign-up, so register these accounts before sharing the site.
+    admin_emails: str = ""
 
 
 settings = Settings()

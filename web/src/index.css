@@ -50,7 +50,7 @@ button.link { background: none; border: none; color: var(--link); padding: 0; te
 .app { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; }
 
 .topbar {
-  display: flex; align-items: center; gap: 20px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px;
   padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line);
 }
 .topbar h1 { font-size: 16px; white-space: nowrap; }
@@ -61,7 +61,6 @@ button.link { background: none; border: none; color: var(--link); padding: 0; te
 .count { background: var(--red); color: #fff; border-radius: 10px; padding: 0 6px; font-size: 11px; margin-left: 4px; }
 .stats { display: flex; gap: 14px; color: var(--muted); margin-left: auto; white-space: nowrap; }
 .stats b { color: var(--ink); }
-.reviewer input { width: 180px; }
 
 .explore { display: flex; min-height: 0; }
 .sidebar {
@@ -222,6 +221,20 @@ button.primary, a.primary { background: #d0402f; color: #fff; border: 0; border-
 button.primary:hover, a.primary:hover { background: #b53525; }
 a.ghost { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; color: var(--ink); text-decoration: none; font-size: 13px; }
 
+/* Two ways to search */
+.modes { display: flex; justify-self: center; background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 3px; }
+.modes button { flex: 1; border: 0; background: transparent; color: var(--muted); border-radius: 999px; padding: 7px 14px; font-size: 13px; white-space: nowrap; }
+.modes button.on { background: var(--ink); color: var(--on-accent); font-weight: 600; }
+.sidebar .modes { margin-bottom: 10px; }
+.sidebar .modes button { padding: 6px 4px; font-size: 12px; }
+.picker { position: relative; display: grid; gap: 4px; }
+.searchbar.compact .picker { grid-column: 1 / -1; }
+.picker-list { position: absolute; top: 100%; left: 0; right: 0; min-width: 260px; z-index: 5; margin-top: 4px; background: var(--panel);
+  border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgb(0 0 0 / 12%); padding: 4px; }
+.picker-list ul { list-style: none; margin: 0; padding: 0; }
+.picker-list li { padding: 8px 10px; border-radius: 6px; cursor: pointer; }
+.picker-list li[aria-selected='true'] { background: var(--bg); }
+.picker-list p { margin: 0; padding: 6px 10px; }
 /* Filters sit on top of results, never in front of them */
 .refine { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 6px; }
 .refine select, .refine input { flex: 1 1 45%; min-width: 0; }
@@ -236,6 +249,20 @@ a.ghost { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; 
 .card .status.wait { color: #9a5b00; }
 .card .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .pill.credit { justify-self: start; font-size: 11px; padding: 1px 8px; border-radius: 999px; background: #e8f0fe; color: #1f4fb5; font-weight: 600; }
+/* Shared lists */
+.list-head { display: grid; gap: 8px; justify-items: start; margin-bottom: 12px; }
+.list-head h2, .list-head p { margin: 0; }
+.list-head select, .invite { width: 100%; }
+.invite { display: grid; grid-template-columns: 1fr auto; gap: 6px; }
+.list-head .actions { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; white-space: normal; }
+.invite p { grid-column: 1 / -1; }
+.invite input { min-width: 0; }
+.want { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+.heart.on { color: #b53525; font-weight: 600; }
+.pill.both { font-size: 11px; padding: 1px 8px; border-radius: 999px; background: #fdeceb; color: #a12a1c; font-weight: 600; }
+/* Yes / No / Change for the credit, on one line under the name */
+.credit-mark { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+.topbar .notice { flex-basis: 100%; margin: 0; }
 .count.ok { background: #1f7a45; }
 .upcoming { max-width: 640px; margin: 0 auto; padding: 24px 20px; width: 100%; }
 .card .status.bad { color: #b3261e; }
@@ -247,6 +274,7 @@ details.closed .card { opacity: 0.6; }
 .sidebar .results { flex: none; overflow: visible; }
 .add-wrap { padding: 14px 0 4px; border-top: 1px solid var(--line); margin-top: 10px; }
 .add-venue { display: grid; gap: 6px; }
+.suggested { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 
 /* Google rating line on a card */
 .card .stars { color: #b8860b; text-decoration: none; justify-self: start; }

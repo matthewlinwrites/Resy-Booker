@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, date, datetime, time
 from typing import Annotated, Any, Literal
 
@@ -250,18 +251,30 @@ async def search_venues(
         .scalars()
         .all()
     )
-    ids = [v.id for v in venues]
-    fields = await _fields_for(session, ids)
-    counts = await _open_counts(session, ids)
     return VenuePage(
-        items=[
-            _venue_out(v, fields[v.id], counts.get(v.id, 0), origin, date_, party or seats, time_)
-            for v in venues
-        ],
+        items=await venues_out(session, venues, origin, date_, party or seats, time_),
         total=total,
         limit=limit,
         offset=offset,
     )
+
+
+async def venues_out(
+    session: AsyncSession,
+    venues: Sequence[Venue],
+    origin: tuple[float, float] | None,
+    dining_date: date | None,
+    seats: int,
+    at: time | None,
+) -> list[VenueOut]:
+    """Venues as the UI's cards need them, worked out for one dining date, time and party."""
+    ids = [v.id for v in venues]
+    fields = await _fields_for(session, ids)
+    counts = await _open_counts(session, ids)
+    return [
+        _venue_out(v, fields[v.id], counts.get(v.id, 0), origin, dining_date, seats, at)
+        for v in venues
+    ]
 
 
 TZ_BAY = "America/Los_Angeles"
@@ -398,14 +411,39 @@ async def venue_opens(
     )
 
 
+class VenueName(BaseModel):
+    id: uuid.UUID
+    name: str
+    city: str
+
+
+@router.get("/venue-names")
+async def venue_names(session: Session) -> list[VenueName]:
+    """Every Resy restaurant in the area, for the UI's type-ahead."""
+    allowed = [c.lower() for c in REGIONS["sf_south_bay"].cities()]
+    rows = await session.execute(
+        select(Venue.id, Venue.name, Venue.city)
+        .where(
+            func.lower(Venue.city).in_(allowed),
+            _has_field("reservation_provider", ResolvedField.value["provider"].astext == "resy"),
+        )
+        .order_by(Venue.name)
+    )
+    return [VenueName(id=i, name=n, city=c) for i, n, c in rows.all()]
+
+
 @router.get("/venues/{venue_id}", response_model=VenueOut)
-async def get_venue(venue_id: uuid.UUID, session: Session) -> VenueOut:
+async def get_venue(
+    venue_id: uuid.UUID,
+    session: Session,
+    date_: Annotated[date | None, Query(alias="date", description="dining date")] = None,
+    time_: Annotated[time | None, Query(alias="time", description="dining time, HH:MM")] = None,
+    seats: Annotated[int, Query(ge=1, le=40)] = 2,
+) -> VenueOut:
     venue = await session.get(Venue, venue_id)
     if venue is None:
         raise HTTPException(404, "venue not found")
-    fields = await _fields_for(session, [venue_id])
-    counts = await _open_counts(session, [venue_id])
-    return _venue_out(venue, fields[venue_id], counts.get(venue_id, 0))
+    return (await venues_out(session, [venue], None, date_, seats, time_))[0]
 
 
 class ClaimOut(BaseModel):

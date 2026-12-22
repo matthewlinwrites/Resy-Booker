@@ -11,6 +11,7 @@ from app.auth import (
     create_access_token,
     email_allowed,
     hash_password,
+    is_admin,
     verify_password,
 )
 from app.infra.models import GoogleToken, User
@@ -37,6 +38,7 @@ class UserOut(BaseModel):
     email: str
     display_name: str
     google_calendar_connected: bool
+    is_admin: bool
 
 
 class AuthOut(BaseModel):
@@ -51,6 +53,7 @@ async def user_out(session: Session, user: User) -> UserOut:
         email=user.email,
         display_name=user.display_name,
         google_calendar_connected=connected,
+        is_admin=is_admin(user),
     )
 
 

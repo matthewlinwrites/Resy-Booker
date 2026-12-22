@@ -51,9 +51,6 @@ async def test_everything_needs_a_sign_in(app_client: httpx.AsyncClient) -> None
         ("DELETE", "/v1/calendar/events/abcdef"),
     ]:
         assert (await app_client.request(method, path)).status_code == 401, path
-    # The old shared reviewer key opens nothing here.
-    key = {"X-Reviewer-Key": settings.reviewer_key}
-    assert (await app_client.get("/v1/google/status", headers=key)).status_code == 401
 
 
 @pytest.mark.usefixtures("google_settings")

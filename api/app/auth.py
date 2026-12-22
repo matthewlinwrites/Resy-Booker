@@ -1,7 +1,8 @@
 """Accounts, as in ~/travel-bot: bcrypt password hashes and a signed (HS256) bearer token.
 
 The token carries only the user's id and an expiry. Every request that touches someone's own
-data (bookings, Google Calendar) resolves it to a User; nothing is shared between accounts.
+data (bookings, Google Calendar) resolves it to a User; nothing is shared between
+accounts except the lists someone invites another person to (routes/lists.py).
 """
 
 from __future__ import annotations
@@ -75,6 +76,23 @@ async def get_current_user(
 CurrentUser = Annotated[User, Depends(get_current_user)]
 
 
+def _emails(setting: str) -> set[str]:
+    return {e.strip().lower() for e in setting.split(",") if e.strip()}
+
+
 def email_allowed(email: str) -> bool:
-    allowed = {e.strip().lower() for e in settings.allowed_emails.split(",") if e.strip()}
+    allowed = _emails(settings.allowed_emails)
     return not allowed or email.lower() in allowed
+
+
+def is_admin(user: User) -> bool:
+    return user.email.lower() in _emails(settings.admin_emails)
+
+
+async def get_admin(user: CurrentUser) -> User:
+    if not is_admin(user):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only an admin can do this")
+    return user
+
+
+AdminUser = Annotated[User, Depends(get_admin)]

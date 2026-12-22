@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { Venue } from './api'
 import type { BookingIn } from './api'
 import type { Rating } from './ratings'
+import type { Wanted } from './lists'
 import { TIMES, clock, shortDate, when } from './time'
 
 interface Props {
@@ -11,10 +12,16 @@ interface Props {
   time: string
   party: number
   selected: boolean
+  wanted: Wanted
+  /** "Claire wants this", "You both want this" */
+  wantedBy: string | null
+  onWant: (want: boolean) => Promise<void>
   onOpen: () => void
   onBooked: (b: BookingIn) => void
   /** Save a reminder for when the date opens: on Google Calendar if connected, else a .ics file. */
   onRemind: (opensAt: string, url: string | null) => Promise<'google' | 'file'>
+  /** Record what Resy says about the Amex credit; `url` is the page it was seen on. */
+  onCredit: (status: 'eligible' | 'not_eligible', url: string) => Promise<void>
 }
 
 /**
@@ -22,7 +29,7 @@ interface Props {
  * your date isn't released yet, save a reminder for the minute it opens. We never show time
  * slots: those live only in Resy, and a made-up slot is worse than none.
  */
-export default function VenueCard({ v, rating, date, time, party, selected, onOpen, onBooked, onRemind }: Props) {
+export default function VenueCard({ v, rating, date, time, party, selected, wanted, wantedBy, onWant, onOpen, onBooked, onRemind, onCredit }: Props) {
   const [logging, setLogging] = useState(false)
   const [reminded, setReminded] = useState<string | null>(null) // the date a reminder was saved for
   const [remindError, setRemindError] = useState<string | null>(null)
@@ -30,7 +37,6 @@ export default function VenueCard({ v, rating, date, time, party, selected, onOp
   const f = v.for_date
   const url = f?.book_url ?? null
   const cuisine = v.fields.cuisine?.value.groups as string[] | undefined
-  const credit = v.fields.resy_credit?.value.status === 'eligible'
   const notYet = f?.bookable_now === false && f.opens_at
 
   return (
@@ -42,8 +48,9 @@ export default function VenueCard({ v, rating, date, time, party, selected, onOp
             .filter(Boolean)
             .join(' · ')}
         </span>
-        {credit && <span className="pill credit">Resy Credit</span>}
       </button>
+      <WantMark name={v.name} wanted={wanted} wantedBy={wantedBy} onWant={onWant} />
+      <CreditMark v={v} onCredit={onCredit} />
       {rating && (
         <a className="stars small" href={rating.url ?? undefined} target="_blank" rel="noreferrer">
           ★ {rating.stars.toFixed(1)} <span className="muted">({rating.count.toLocaleString()} on Google)</span>
@@ -131,5 +138,92 @@ export default function VenueCard({ v, rating, date, time, party, selected, onOp
         </div>
       )}
     </li>
+  )
+}
+
+/**
+ * Whether the Amex Resy credit works here. Only a person can say (we never read Resy), so an
+ * unmarked place asks, and a marked one can be changed: eligibility comes and goes.
+ */
+function CreditMark({ v, onCredit }: Pick<Props, 'v' | 'onCredit'>) {
+  const [editing, setEditing] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const field = v.fields.resy_credit
+  const status = field?.value.status
+  const known = status === 'eligible' || status === 'not_eligible'
+  const page = (v.fields.booking_url?.value.url as string | undefined) ?? v.website
+
+  const save = (s: 'eligible' | 'not_eligible') => {
+    if (!page) return
+    setBusy(true)
+    setError(null)
+    onCredit(s, page)
+      .then(() => setEditing(false))
+      .catch((e: Error) => setError(`Couldn't save: ${e.message}`))
+      .finally(() => setBusy(false))
+  }
+
+  if (known && !editing) {
+    return (
+      <div className="credit-mark small">
+        {status === 'eligible' ? (
+          <span className="pill credit">Resy Credit</span>
+        ) : (
+          <span className="muted">No Resy Credit</span>
+        )}
+        {field.status === 'stale' && <span className="status wait">Marked over 2 weeks ago, check again</span>}
+        {page && (
+          <button className="link" onClick={() => setEditing(true)} aria-label={`Change Resy Credit for ${v.name}`}>
+            Change
+          </button>
+        )}
+      </div>
+    )
+  }
+  if (!page) return null
+  return (
+    <div className="credit-mark small" role="group" aria-label={`Does ${v.name} take the Resy Credit?`}>
+      <span className="muted">Resy Credit?</span>
+      <button className="link" disabled={busy} onClick={() => save('eligible')}>
+        Yes
+      </button>
+      <button className="link" disabled={busy} onClick={() => save('not_eligible')}>
+        No
+      </button>
+      {editing && (
+        <button className="link" disabled={busy} onClick={() => setEditing(false)}>
+          Cancel
+        </button>
+      )}
+      {error && <span className="error">{error}</span>}
+    </div>
+  )
+}
+
+/** Your heart on the shared list, and who else picked it. */
+function WantMark({ name, wanted, wantedBy, onWant }: { name: string } & Pick<Props, 'wanted' | 'wantedBy' | 'onWant'>) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  return (
+    <div className="want small">
+      <button
+        className={`link heart ${wanted.mine ? 'on' : ''}`}
+        aria-pressed={wanted.mine}
+        aria-label={`Want to try ${name}`}
+        disabled={busy}
+        onClick={() => {
+          setBusy(true)
+          setError(null)
+          onWant(!wanted.mine)
+            .catch((e: Error) => setError(`Couldn't save: ${e.message}`))
+            .finally(() => setBusy(false))
+        }}
+      >
+        {wanted.mine ? '♥' : '♡'} Want to try
+      </button>
+      {wantedBy && <span className={wanted.everyone ? 'pill both' : 'muted'}>{wantedBy}</span>}
+      {error && <span className="error">{error}</span>}
+    </div>
   )
 }

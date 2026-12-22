@@ -24,6 +24,7 @@ from app.ingest.import_csv import import_csv
 from app.ingest.reconcile_job import reconcile_venue
 from app.main import create_app
 from app.settings import settings
+from tests.integration.helpers import register
 
 pytestmark = pytest.mark.db
 
@@ -31,7 +32,7 @@ Maker = async_sessionmaker[AsyncSession]
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "pearl_sample.csv"
 TODAY = date(2026, 12, 19)
 NOW = datetime(2026, 12, 19, 12, tzinfo=UTC)
-REVIEWER = {"X-Reviewer-Key": settings.reviewer_key}
+ADMIN = "admin@example.com"
 
 
 async def _import_and_reconcile(maker: Maker, content: bytes) -> dict[str, Any]:
@@ -149,11 +150,22 @@ async def test_regions_endpoint_and_filter(
 
 
 @pytest.fixture
-async def client(sessionmaker: Maker) -> httpx.AsyncClient:
+async def client(sessionmaker: Maker, monkeypatch: pytest.MonkeyPatch) -> httpx.AsyncClient:
+    monkeypatch.setattr(settings, "admin_emails", ADMIN)
     await _import_and_reconcile(sessionmaker, FIXTURE.read_bytes())
     app = create_app()
     app.state.sessionmaker = sessionmaker
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
+
+
+@pytest.fixture
+async def admin(client: httpx.AsyncClient) -> dict[str, str]:
+    return await register(client, ADMIN, name="Matt")
+
+
+@pytest.fixture
+async def regular(client: httpx.AsyncClient) -> dict[str, str]:
+    return await register(client, "partner@example.com", name="Partner")
 
 
 async def test_health_and_stats(client: httpx.AsyncClient) -> None:
@@ -182,16 +194,71 @@ async def test_search_and_detail(client: httpx.AsyncClient) -> None:
     assert len([c for c in claims if c["field"] == "release_rule"]) == 2
 
 
-async def test_writes_require_reviewer_key(client: httpx.AsyncClient) -> None:
+async def test_writes_require_a_sign_in(client: httpx.AsyncClient) -> None:
     resp = await client.post("/v1/claims", json={})
+    assert resp.status_code == 401
+    # The old shared reviewer key is gone: it opens nothing.
+    resp = await client.post("/v1/claims", json={}, headers={"X-Reviewer-Key": "dev-reviewer-key"})
     assert resp.status_code == 401
 
 
-async def test_human_claim_settles_conflict(client: httpx.AsyncClient) -> None:
+async def test_review_queue_is_admin_only(
+    client: httpx.AsyncClient, admin: dict[str, str], regular: dict[str, str]
+) -> None:
+    path = "/v1/verification/discrepancies"
+    assert (await client.get(path)).status_code == 401
+    assert (await client.get(path, headers=regular)).status_code == 403
+    page = (await client.get(path, headers=admin)).json()
+    assert page["total"] > 0
+    target = page["items"][0]
+    resolve = f"{path}/{target['id']}/resolve"
+    assert (
+        await client.post(resolve, json={"action": "dismiss"}, headers=regular)
+    ).status_code == 403
+    venue_id = target["venue_id"]
+    verify = await client.post("/v1/venues/verify", json={"venue_id": venue_id}, headers=regular)
+    assert verify.status_code == 403
+    assert (await client.post("/v1/venues/verify", json={"venue_id": venue_id})).status_code == 401
+    me = (await client.get("/v1/auth/me", headers=admin)).json()
+    assert me["is_admin"] is True
+    assert (await client.get("/v1/auth/me", headers=regular)).json()["is_admin"] is False
+
+
+async def test_regular_user_reports_credit_but_nothing_else(
+    client: httpx.AsyncClient, regular: dict[str, str], sessionmaker: Maker
+) -> None:
+    jupiter = (await client.get("/v1/venues", params={"q": "jupiter"})).json()["items"][0]
+    base = {
+        "venue_id": jupiter["id"],
+        "source_url": "https://resy.com/cities/new-york-ny/venues/jupiter",
+    }
+    credit = await client.post(
+        "/v1/claims",
+        headers=regular,
+        json=base
+        | {"field": "resy_credit", "value": {"status": "eligible"}, "reviewer": "spoofed"},
+    )
+    assert credit.status_code == 201, credit.text
+    async with sessionmaker() as s:
+        actor = (
+            await s.execute(select(Claim.actor).where(Claim.id == credit.json()["claim_id"]))
+        ).scalar_one()
+    assert actor == "Partner"  # credited to the account, not to the name sent in the body
+    rule = await client.post(
+        "/v1/claims",
+        headers=regular,
+        json=base | {"field": "release_rule", "value": {"type": "rolling", "days_ahead": 30}},
+    )
+    assert rule.status_code == 403
+
+
+async def test_human_claim_settles_conflict(
+    client: httpx.AsyncClient, admin: dict[str, str]
+) -> None:
     liath = (await client.get("/v1/venues", params={"q": "liath"})).json()["items"][0]
     resp = await client.post(
         "/v1/claims",
-        headers=REVIEWER,
+        headers=admin,
         json={
             "venue_id": liath["id"],
             "field": "release_rule",
@@ -205,20 +272,24 @@ async def test_human_claim_settles_conflict(client: httpx.AsyncClient) -> None:
     assert resp.json()["reconcile"]["fields"]["release_rule"] == "verified"
 
     conflicts = (
-        await client.get("/v1/verification/discrepancies", params={"kind": "conflict"})
+        await client.get(
+            "/v1/verification/discrepancies", params={"kind": "conflict"}, headers=admin
+        )
     ).json()
     assert [(d["venue_name"], d["field"]) for d in conflicts["items"]] == [
         ("Liath", "reservation_provider")
     ]
 
 
-async def test_resy_credit_is_recorded_by_hand_and_filterable(client: httpx.AsyncClient) -> None:
+async def test_resy_credit_is_recorded_by_hand_and_filterable(
+    client: httpx.AsyncClient, admin: dict[str, str]
+) -> None:
     jupiter = (await client.get("/v1/venues", params={"q": "jupiter"})).json()["items"][0]
     assert (await client.get("/v1/venues", params={"resy_credit": "eligible"})).json()["total"] == 0
 
     resp = await client.post(
         "/v1/claims",
-        headers=REVIEWER,
+        headers=admin,
         json={
             "venue_id": jupiter["id"],
             "field": "resy_credit",
@@ -235,11 +306,13 @@ async def test_resy_credit_is_recorded_by_hand_and_filterable(client: httpx.Asyn
     assert unknown["total"] == 7
 
 
-async def test_invalid_manual_claim_is_rejected(client: httpx.AsyncClient) -> None:
+async def test_invalid_manual_claim_is_rejected(
+    client: httpx.AsyncClient, admin: dict[str, str]
+) -> None:
     jupiter = (await client.get("/v1/venues", params={"q": "jupiter"})).json()["items"][0]
     resp = await client.post(
         "/v1/claims",
-        headers=REVIEWER,
+        headers=admin,
         json={
             "venue_id": jupiter["id"],
             "field": "party_size",
@@ -251,21 +324,22 @@ async def test_invalid_manual_claim_is_rejected(client: httpx.AsyncClient) -> No
     assert resp.status_code == 422
 
 
-async def test_dismiss_discrepancy(client: httpx.AsyncClient) -> None:
-    items = (await client.get("/v1/verification/discrepancies", params={"kind": "invalid"})).json()[
-        "items"
-    ]
+async def test_dismiss_discrepancy(client: httpx.AsyncClient, admin: dict[str, str]) -> None:
+    page = await client.get(
+        "/v1/verification/discrepancies", params={"kind": "invalid"}, headers=admin
+    )
+    items = page.json()["items"]
     target = next(d for d in items if d["venue_name"] == "Roux 30A")
     resp = await client.post(
         f"/v1/verification/discrepancies/{target['id']}/resolve",
-        headers=REVIEWER,
+        headers=admin,
         json={"action": "dismiss", "reviewer": "matt", "note": "tz added upstream"},
     )
     assert resp.status_code == 200
     assert resp.json()["status"] == "dismissed"
     again = await client.post(
         f"/v1/verification/discrepancies/{target['id']}/resolve",
-        headers=REVIEWER,
+        headers=admin,
         json={"action": "dismiss", "reviewer": "matt"},
     )
     assert again.status_code == 409

@@ -38,3 +38,11 @@ async def app_client(
     app.state.sessionmaker = sessionmaker
     app.state.google_transport = httpx.MockTransport(fake)
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
+
+
+ADMIN_EMAIL = "admin@example.com"
+
+
+@pytest.fixture
+def admin_emails(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "admin_emails", ADMIN_EMAIL)

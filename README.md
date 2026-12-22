@@ -23,10 +23,12 @@ make web         # in a second terminal: UI on http://localhost:5174
 make test        # unit + integration against Postgres
 ```
 
-The UI has two tabs. **Explore**: search bar, filters, map and a venue panel showing the current
-answer per field, open issues, the full source trail and a form to record a manual check.
-**Review queue**: every open discrepancy, with acknowledge/dismiss. Writes need a reviewer name
-(top right); the dev reviewer key is sent automatically.
+**Find a table** has the search bar, filters, map and a venue panel showing the current answer
+per field and its source trail. **Approvals** is for admins only (accounts listed in
+`ADMIN_EMAILS`): suggested restaurants to approve, then every open discrepancy with
+acknowledge/dismiss. Admins also see a venue's open issues and the manual-check form in its panel.
+Other accounts never see any of this, and the API refuses them (403). Every write is credited to
+the signed-in account.
 
 **Scope: San Francisco Bay Area.** `REGION=bay_area` (the default in `api/app/settings.py`)
 makes the import skip rows outside the Bay Area: 11 of Pearl's 147 rows are kept (San Francisco 9,
@@ -51,11 +53,26 @@ never see each other's bookings or calendar. Set in `api/.env`:
 
 ```bash
 JWT_SECRET=...        # any long random string: python -c "import secrets; print(secrets.token_urlsafe(48))"
+ADMIN_EMAILS=         # comma-separated accounts that approve suggested restaurants; empty: nobody can
 ALLOWED_EMAILS=       # optional, comma-separated; empty lets anyone register (fine on localhost only)
 ```
 
+Anyone signed in can suggest a missing Resy restaurant. It waits in the admin's **Approvals** tab and
+is listed only once an admin approves it. Register the admin's account before sharing the site:
+emails aren't verified at sign-up.
+
+**Shared lists.** The heart on a restaurant puts it on your list. In **Lists**, *Invite someone* makes a
+link that works once and lasts 7 days; whoever joins sees the list and adds their own hearts, and places
+you both picked come first. Lists share picks and names only, never bookings or calendars. The link
+opens this site, so the other person needs to be able to reach it: on localhost that is only you.
+
 Bookings saved in a browser before accounts existed move to the account at first sign-in. The
-restaurant data and the Data tab's review queue stay shared (writes there still use the reviewer key).
+restaurant data is shared. Anyone signed in can report whether a venue takes the Resy credit; every
+other correction, and the review queue, needs an admin:
+
+```bash
+ADMIN_EMAILS=you@example.com   # comma-separated; register these accounts before sharing the site
+```
 
 ## Google Calendar (optional)
 

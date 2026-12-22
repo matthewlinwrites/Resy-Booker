@@ -61,14 +61,30 @@ Anyone signed in can suggest a missing Resy restaurant. It waits in the admin's 
 is listed only once an admin approves it. Register the admin's account before sharing the site:
 emails aren't verified at sign-up.
 
-**Shared lists.** The heart on a restaurant puts it on your list. In **Lists**, *Invite someone* makes a
-link that works once and lasts 7 days; whoever joins sees the list and adds their own hearts, and places
-you both picked come first. Lists share picks and names only, never bookings or calendars. The link
-opens this site, so the other person needs to be able to reach it: on localhost that is only you.
+**My places.** Two private lists per account: *Want to try* and *Been*. A restaurant is on one or the
+other, so marking it *Been* takes it off *Want to try*.
+
+**Google reviews.** Opening a restaurant shows up to five Google reviews (Google's limit), fetched live
+in the browser with `VITE_GOOGLE_MAPS_KEY` and never stored. They load only for the restaurant someone
+opens, because Google's free monthly allowance for reviews is small.
+
+**Resy Credit.** Resy shows a badge where the credit works. When someone comes back from *Check times
+on Resy*, the card asks if they saw it, unless it was checked in the last 14 days. The answer waits
+under **Approvals**; the mark changes only after an admin has looked at the page. An admin's own
+answer counts as checked.
+
+**Broken links.** Anyone signed in can press *Link broken?* on a restaurant. Everyone then sees a
+warning on that card until an admin deals with it under **Approvals**: paste the new Resy link, say the
+link works, or mark the restaurant as no longer on Resy, which takes it out of search.
+
+**Share.** Every result card and every upcoming booking has a **Share** button. It copies a link
+(on a phone, opens the share sheet) that opens this site on that restaurant, with the date, time and
+party filled in. Whoever opens it signs in with their own account; nothing is stored, the link carries
+it all. The link opens this site, so the other person needs to be able to reach it: on localhost that
+is only you. To plan a dinner together, add it to your Google Calendar and share the link.
 
 Bookings saved in a browser before accounts existed move to the account at first sign-in. The
-restaurant data is shared. Anyone signed in can report whether a venue takes the Resy credit; every
-other correction, and the review queue, needs an admin:
+restaurant data is shared. Corrections and the review queue need an admin:
 
 ```bash
 ADMIN_EMAILS=you@example.com   # comma-separated; register these accounts before sharing the site
@@ -76,10 +92,10 @@ ADMIN_EMAILS=you@example.com   # comma-separated; register these accounts before
 
 ## Google Calendar (optional)
 
-Each person connects their own calendar on the **Upcoming** or **Calendar** tab. Once connected,
+Each person connects their own calendar on the **Events** tab. Once connected,
 **I booked it** puts the dinner on your Google Calendar (2 hours, reminder 2 hours before, with
 the Resy link to modify or cancel), **Remove** deletes it, **Remind me when it opens** adds a
-15-minute event at the moment Resy releases your date, and the **Calendar** tab shows your week.
+15-minute event at the moment Resy releases your date, and the **Events** tab shows your week.
 Without it, the same buttons download an `.ics` file.
 
 Setup, in `api/.env` (gitignored):
@@ -130,11 +146,18 @@ Pearl CSV (CC BY 4.0) ─► import_csv job ─► venue matching ─► claims 
 - **3 venues have no time zone**, so no exact opening time can be computed.
 - **58 release windows are low-confidence** (Pearl's own "Unresolved" label).
 
+## Future ideas
+
+- **Shared lists.** A list of places to try that two people both edit, with "you both want this" on
+  each restaurant, joined by a one-time invite link. Cut to keep the scope small: a calendar event plus
+  a Share link covers planning a dinner together. The prototype is saved in
+  `docs/future/shared-lists.patch` (with `git apply` instructions at its top).
+
 ## Guardrails (by design)
 - **No automated access to Resy, Tock, OpenTable or SevenRooms:** no scraping, no private APIs,
   no availability polling, no booking. Their URLs are parsed as strings and never fetched. Facts
-  from those sites, such as Resy credit eligibility, are entered by a human via `POST /v1/claims`
-  with the URL they looked at.
+  from those sites, such as Resy credit eligibility, are entered by a person who looked at the page.
+  See the caveat below.
 - Amex Resy credit eligibility is `human_only` in the field registry, and it goes stale after
   14 days.
 - Release-window data © Pearl, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
@@ -142,6 +165,30 @@ Pearl CSV (CC BY 4.0) ─► import_csv job ─► venue matching ─► claims 
 - Geocoding uses public-domain Census data, or Nominatim (opt-in, 1 request/second, identified
   User-Agent). No cached Google content.
 - Not affiliated with Pearl, Resy, Tock, OpenTable, SevenRooms or American Express.
+
+### Caveat: why we don't just check Resy directly
+
+A script could probably open every restaurant's Resy page and look for the Resy Credit badge. We chose
+not to:
+
+- **Permission.** Resy's terms (June 9, 2025 version, read Dec 21, 2026) limit the site to personal,
+  non-commercial use and forbid crawling or scraping any page without its written consent. A page being
+  public doesn't make it ours to collect.
+- **Bot protection.** Getting past it would mean disguising a script as a person.
+- **Account risk.** Running it through a signed-in browser could get that person's Resy account restricted.
+- **Partnership.** We'd like to work with Resy, so we'd rather ask than scrape.
+
+**What this costs:** the app can't show live availability, and Resy Credit marks are only as complete
+and recent as the people checking them. Unmarked means "nobody has checked", not "no credit".
+
+**What we do instead:** people report what they saw, an admin verifies it, and marks go stale after 14
+days. **What would change this:** a list of eligible restaurants from Resy, or its written permission.
+
+**How the starting data touched Resy.** The restaurant list was partly built from resy.com page addresses
+found in public web archives and search results, and from a one-time, rate-limited read of Resy's
+article site, blog.resy.com. Its robots.txt allowed that, but Resy's terms may not, so it shouldn't be
+repeated without permission. An archived address shows that a page once
+existed, not that the restaurant is still on Resy.
 
 ## Layout
 ```

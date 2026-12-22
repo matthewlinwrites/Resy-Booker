@@ -14,7 +14,8 @@ from typing import Any
 
 import httpx
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.infra import queue
@@ -176,7 +177,7 @@ async def test_health_and_stats(client: httpx.AsyncClient) -> None:
     assert stats["discrepancies_open"]["conflict"] == 2
 
 
-async def test_search_and_detail(client: httpx.AsyncClient) -> None:
+async def test_search_and_detail(client: httpx.AsyncClient, admin: dict[str, str]) -> None:
     page = (await client.get("/v1/venues", params={"q": "liath"})).json()
     assert page["total"] == 1
     liath = page["items"][0]
@@ -189,7 +190,9 @@ async def test_search_and_detail(client: httpx.AsyncClient) -> None:
     tock = (await client.get("/v1/venues", params={"provider": "tock"})).json()
     assert {v["name"] for v in tock["items"]} == {"Lazy Bear"}
 
-    claims = (await client.get(f"/v1/venues/{liath['id']}/claims")).json()
+    path = f"/v1/venues/{liath['id']}/claims"
+    assert (await client.get(path)).status_code == 401  # the source trail is admin-only
+    claims = (await client.get(path, headers=admin)).json()
     assert {c["source_license"] for c in claims} == {"CC-BY-4.0"}
     assert len([c for c in claims if c["field"] == "release_rule"]) == 2
 
@@ -224,32 +227,29 @@ async def test_review_queue_is_admin_only(
     assert (await client.get("/v1/auth/me", headers=regular)).json()["is_admin"] is False
 
 
-async def test_regular_user_reports_credit_but_nothing_else(
-    client: httpx.AsyncClient, regular: dict[str, str], sessionmaker: Maker
+async def test_only_admins_record_claims_and_are_credited(
+    client: httpx.AsyncClient, admin: dict[str, str], regular: dict[str, str], sessionmaker: Maker
 ) -> None:
     jupiter = (await client.get("/v1/venues", params={"q": "jupiter"})).json()["items"][0]
-    base = {
+    credit = {
         "venue_id": jupiter["id"],
         "source_url": "https://resy.com/cities/new-york-ny/venues/jupiter",
+        "field": "resy_credit",
+        "value": {"status": "eligible"},
+        "reviewer": "spoofed",
     }
-    credit = await client.post(
-        "/v1/claims",
-        headers=regular,
-        json=base
-        | {"field": "resy_credit", "value": {"status": "eligible"}, "reviewer": "spoofed"},
-    )
-    assert credit.status_code == 201, credit.text
+    # Others report the Resy Credit through /credit-report, which waits for an admin.
+    assert (await client.post("/v1/claims", headers=regular, json=credit)).status_code == 403
+    rule = credit | {"field": "release_rule", "value": {"type": "rolling", "days_ahead": 30}}
+    assert (await client.post("/v1/claims", headers=regular, json=rule)).status_code == 403
+    r = await client.post("/v1/claims", headers=admin, json=credit)
+    assert r.status_code == 201, r.text
     async with sessionmaker() as s:
         actor = (
-            await s.execute(select(Claim.actor).where(Claim.id == credit.json()["claim_id"]))
+            await s.execute(select(Claim.actor).where(Claim.id == r.json()["claim_id"]))
         ).scalar_one()
-    assert actor == "Partner"  # credited to the account, not to the name sent in the body
-    rule = await client.post(
-        "/v1/claims",
-        headers=regular,
-        json=base | {"field": "release_rule", "value": {"type": "rolling", "days_ahead": 30}},
-    )
-    assert rule.status_code == 403
+    me = (await client.get("/v1/auth/me", headers=admin)).json()
+    assert actor == (me["display_name"] or me["email"])  # the account, not the name sent
 
 
 async def test_human_claim_settles_conflict(
@@ -350,3 +350,52 @@ async def test_metrics_endpoint(client: httpx.AsyncClient) -> None:
     resp = await client.get("/metrics")
     assert resp.status_code == 200
     assert 'http_requests_total{method="GET",route="/healthz",status="200"}' in resp.text
+
+
+async def test_queue_shows_only_open_and_closing_says_why(
+    client: httpx.AsyncClient, admin: dict[str, str], sessionmaker: Maker
+) -> None:
+    path = "/v1/verification/discrepancies"
+    before = (await client.get(path, headers=admin)).json()
+    target = before["items"][0]
+    done = await client.post(
+        f"{path}/{target['id']}/resolve", json={"action": "acknowledge"}, headers=admin
+    )
+    assert done.json()["status"] == "acknowledged"
+    after = (await client.get(path, headers=admin)).json()
+    assert after["total"] == before["total"] - 1
+    assert target["id"] not in {d["id"] for d in after["items"]}
+    closed = (await client.get(path, params={"status": "acknowledged"}, headers=admin)).json()
+    assert [d["id"] for d in closed["items"]] == [target["id"]]
+    assert (await client.get(path, params={"status": "bogus"}, headers=admin)).status_code == 422
+
+    # A manual check that settles the Liath conflict closes it as "fixed", not acknowledged.
+    liath = (await client.get("/v1/venues", params={"q": "liath"})).json()["items"][0]
+    await client.post(
+        "/v1/claims",
+        headers=admin,
+        json={
+            "venue_id": liath["id"],
+            "field": "release_rule",
+            "value": {"type": "rolling", "days_ahead": 41, "time_local": "09:00"},
+            "source_url": "https://www.liathrestaurant.com/reservations",
+        },
+    )
+    fixed = (await client.get(path, params={"status": "fixed"}, headers=admin)).json()["items"]
+    assert ("Liath", "release_rule") in {(d["venue_name"], d["field"]) for d in fixed}
+
+    # The database itself refuses anything outside the vocabulary.
+    async with sessionmaker() as s:
+        with pytest.raises(IntegrityError):
+            await s.execute(
+                update(Discrepancy).where(Discrepancy.id == target["id"]).values(status="closed")
+            )
+            await s.commit()
+
+
+async def test_source_trail_is_hidden_from_regular_accounts(
+    client: httpx.AsyncClient, regular: dict[str, str]
+) -> None:
+    liath = (await client.get("/v1/venues", params={"q": "liath"})).json()["items"][0]
+    resp = await client.get(f"/v1/venues/{liath['id']}/claims", headers=regular)
+    assert resp.status_code == 403

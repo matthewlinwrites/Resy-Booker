@@ -221,6 +221,21 @@ button.primary, a.primary { background: #d0402f; color: #fff; border: 0; border-
 button.primary:hover, a.primary:hover { background: #b53525; }
 a.ghost { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; color: var(--ink); text-decoration: none; font-size: 13px; }
 
+/* Card buttons: one filled, the rest outlined; chips are the small ones */
+.card .actions button.ghost { background: var(--panel); border: 1px solid #c9c4ba; border-radius: 8px; padding: 8px 12px; font-size: 13px; font-weight: 500; }
+.card .actions button.ghost:hover, .card .actions a.ghost:hover { background: var(--bg); border-color: var(--ink); }
+.card .actions.main > * { flex: 1; text-align: center; }
+.card .actions.main > .primary, .card .actions.main > .status, .card .actions.main > .error { flex: 1 1 100%; }
+button.chip { background: var(--panel); border: 1px solid #c9c4ba; border-radius: 999px; padding: 3px 11px; font-size: 12px; font-weight: 500; color: var(--ink); }
+button.chip:hover { background: var(--bg); border-color: var(--ink); }
+button.chip.on, button.chip.on:hover { background: var(--ink); color: var(--on-accent); border-color: var(--ink); }
+button.chip.quiet { color: var(--muted); justify-self: start; background: none; border: 0; padding: 2px 0; text-decoration: underline; text-underline-offset: 2px; }
+button.chip.quiet:hover { background: none; color: var(--ink); }
+.link-reports .results { margin: 0; padding: 0; }
+.link-reports input { flex: 1 1 260px; min-width: 0; }
+
+.ask { display: grid; gap: 6px; background: #e8f0fe; border-radius: 8px; padding: 10px 12px; }
+
 /* Two ways to search */
 .modes { display: flex; justify-self: center; background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 3px; }
 .modes button { flex: 1; border: 0; background: transparent; color: var(--muted); border-radius: 999px; padding: 7px 14px; font-size: 13px; white-space: nowrap; }
@@ -228,7 +243,7 @@ a.ghost { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; 
 .sidebar .modes { margin-bottom: 10px; }
 .sidebar .modes button { padding: 6px 4px; font-size: 12px; }
 .picker { position: relative; display: grid; gap: 4px; }
-.searchbar.compact .picker { grid-column: 1 / -1; }
+.searchbar.compact .picker, .searchbar.compact .picker + label { grid-column: 1 / -1; }
 .picker-list { position: absolute; top: 100%; left: 0; right: 0; min-width: 260px; z-index: 5; margin-top: 4px; background: var(--panel);
   border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgb(0 0 0 / 12%); padding: 4px; }
 .picker-list ul { list-style: none; margin: 0; padding: 0; }
@@ -249,22 +264,10 @@ a.ghost { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; 
 .card .status.wait { color: #9a5b00; }
 .card .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .pill.credit { justify-self: start; font-size: 11px; padding: 1px 8px; border-radius: 999px; background: #e8f0fe; color: #1f4fb5; font-weight: 600; }
-/* Shared lists */
-.list-head { display: grid; gap: 8px; justify-items: start; margin-bottom: 12px; }
-.list-head h2, .list-head p { margin: 0; }
-.list-head select, .invite { width: 100%; }
-.invite { display: grid; grid-template-columns: 1fr auto; gap: 6px; }
-.list-head .actions { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; white-space: normal; }
-.invite p { grid-column: 1 / -1; }
-.invite input { min-width: 0; }
-.want { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
-.heart.on { color: #b53525; font-weight: 600; }
-.pill.both { font-size: 11px; padding: 1px 8px; border-radius: 999px; background: #fdeceb; color: #a12a1c; font-weight: 600; }
 /* Yes / No / Change for the credit, on one line under the name */
-.credit-mark { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+.credit-mark { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .topbar .notice { flex-basis: 100%; margin: 0; }
 .count.ok { background: #1f7a45; }
-.upcoming { max-width: 640px; margin: 0 auto; padding: 24px 20px; width: 100%; }
 .card .status.bad { color: #b3261e; }
 details.closed { margin-top: 10px; }
 details.closed summary { cursor: pointer; font-size: 12px; color: var(--muted); padding: 6px 0; }
@@ -281,14 +284,22 @@ details.closed .card { opacity: 0.6; }
 .card .stars:hover { text-decoration: underline; }
 .attribution { margin-top: 12px; }
 .empty { font-size: 14px; margin: 6px 0 2px; }
-.upcoming-head { display: flex; align-items: center; justify-content: space-between; gap: 12px 16px; flex-wrap: wrap; margin-bottom: 20px; }
-.upcoming-head h2 { margin: 0; }
+/* My places: one list at a time, the add box beside the switch */
+.places-head { display: flex; align-items: end; justify-content: space-between; gap: 12px 24px; flex-wrap: wrap; margin-bottom: 24px; }
+.places-head .segmented { flex: none; }
+.places-head .segmented button { flex: none; padding: 8px 18px; font-size: 14px; white-space: nowrap; }
+.places-head .segmented .n { margin-left: 6px; opacity: 0.7; font-variant-numeric: tabular-nums; }
+.add-place { display: flex; align-items: end; gap: 8px; flex-wrap: wrap; flex: 1 1 360px; justify-content: flex-end; }
+.add-place .picker { flex: 1 1 260px; max-width: 420px; }
+.events section h2 { margin: 0 0 12px; }
+.events-head { display: flex; align-items: center; justify-content: space-between; gap: 12px 16px; flex-wrap: wrap; margin-bottom: 20px; }
+.events-head h2 { margin: 0; }
 .gcal { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.upcoming .results { display: flex; flex-direction: column; gap: 12px; }
+.events .results { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 12px; margin: 0 0 32px; padding: 0; }
 .notice { background: #eef6ee; border: 1px solid #cfe3cf; border-radius: 8px; padding: 10px 12px; margin: 0 0 16px; }
 
-/* --- Calendar tab ------------------------------------------------------------------------ */
-.calendar { max-width: 1100px; margin: 0 auto; padding: 24px 20px; width: 100%; }
+/* --- Events tab: booked dinners, then the week ------------------------------------------- */
+.events { max-width: 1100px; margin: 0 auto; padding: 24px 20px; width: 100%; }
 .cal-empty { max-width: 520px; margin: 40px auto; text-align: center; display: grid; gap: 12px; justify-items: center; }
 .cal-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
 .cal-nav { display: flex; align-items: center; gap: 6px; }
@@ -344,3 +355,18 @@ details.closed .card { opacity: 0.6; }
 .auth-card input { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; font: inherit; }
 .auth-card .primary { padding: 10px; }
 .topbar .who { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+/* "I booked it" saved: what happened, then Wrong time? / Undo */
+.card .saved { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+.card .saved .status { flex: 1 1 100%; }
+.card .saved .actions { gap: 12px; }
+/* The venue panel for regular accounts: two columns, no badges */
+.fields.simple > div { grid-template-columns: 110px 1fr; }
+.detail.simple .links { display: flex; gap: 16px; }
+
+/* Google reviews in the restaurant panel */
+.reviews ul { list-style: none; margin: 12px 0; padding: 0; display: grid; gap: 16px; }
+.reviews .by { display: flex; align-items: center; gap: 10px; }
+.reviews .by img { width: 32px; height: 32px; border-radius: 50%; }
+.reviews .by a { color: inherit; font-weight: 600; }
+.reviews .stars { color: #9a6b00; }
+.reviews .text { margin: 6px 0 0; white-space: pre-line; overflow-wrap: anywhere; }

@@ -30,8 +30,7 @@ TEST_URL = os.environ.get(
 )
 TABLES = (
     "venues, venue_external_ids, sources, claims, resolved_fields, discrepancies, jobs, audit_log, "
-    "google_tokens, users, bookings, venue_submissions, "
-    "lists, list_members, list_picks"
+    "google_tokens, users, bookings, venue_submissions"
 )
 
 

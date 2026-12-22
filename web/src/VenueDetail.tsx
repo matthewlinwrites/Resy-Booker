@@ -11,6 +11,8 @@ import {
   windowSummary,
 } from "./format";
 import type { Status } from "./api";
+import GoogleReviews from "./GoogleReviews";
+import { ratingsEnabled } from "./ratings";
 import RecordCheck from "./RecordCheck";
 
 interface Props {
@@ -44,7 +46,7 @@ export default function VenueDetail({
     try {
       const [v, c, d] = await Promise.all([
         api.venue(venueId),
-        api.claims(venueId),
+        isAdmin ? api.claims(venueId) : Promise.resolve([] as Claim[]),
         isAdmin
           ? api.discrepancies({ venue_id: venueId })
           : Promise.resolve({ items: [] as Discrepancy[] }),
@@ -76,6 +78,8 @@ export default function VenueDetail({
         <p className="muted">Loading…</p>
       </aside>
     );
+
+  if (!isAdmin) return <Simple venue={venue} onClose={onClose} />;
 
   const fieldOrder = Object.keys(FIELD_LABEL).filter((f) => venue.fields[f]);
 
@@ -169,6 +173,8 @@ export default function VenueDetail({
         </dl>
       </section>
 
+      {ratingsEnabled && <GoogleReviews key={venue.id} venue={venue} />}
+
       {issues.length > 0 && (
         <section>
           <h3>Open issues ({issues.length})</h3>
@@ -252,6 +258,79 @@ export default function VenueDetail({
           })}
         </ol>
       </section>
+    </aside>
+  );
+}
+
+/** What's useful for picking dinner, in the order it gets asked; no Resy-only "Platform". */
+const SIMPLE_FIELDS = ["cuisine", "resy_credit", "party_size", "walk_ins"];
+
+/**
+ * The panel for everyone but admins: when you can book, and the facts that decide it.
+ * No trust badges, confidence or source trail: those are for checking the data.
+ */
+function Simple({ venue, onClose }: { venue: Venue; onClose: () => void }) {
+  const w = venue.booking_window;
+  const summary = w ? windowSummary(w, venue.time_zone) : null;
+  const link = venue.fields.booking_url?.value.url as string | undefined;
+  const facts = SIMPLE_FIELDS.filter((f) => venue.fields[f]);
+  return (
+    <aside className="detail simple">
+      <header>
+        <div>
+          <h2>{venue.name}</h2>
+          <p className="muted">{venue.city}</p>
+          <p className="links">
+            {link && (
+              <a href={link} target="_blank" rel="noreferrer">
+                Resy page ↗
+              </a>
+            )}
+            {venue.website && (
+              <a href={venue.website} target="_blank" rel="noreferrer">
+                Website ↗
+              </a>
+            )}
+          </p>
+        </div>
+        <button className="ghost" onClick={onClose} aria-label="Close">
+          ✕
+        </button>
+      </header>
+
+      {summary && (
+        <section className="window">
+          <h3>When you can book</h3>
+          <p className="window-now">{summary.now}</p>
+          {summary.next && <p>{summary.next}</p>}
+          {w!.rule_status !== "verified" && (
+            <p className="muted small">
+              Not confirmed yet: check the date on Resy before you plan around
+              it.
+            </p>
+          )}
+        </section>
+      )}
+
+      {facts.length > 0 && (
+        <section>
+          <h3>Good to know</h3>
+          <dl className="fields simple">
+            {facts.map((f) => (
+              <div key={f}>
+                <dt>
+                  {FIELD_LABEL[f] === "Amex Resy credit"
+                    ? "Resy Credit"
+                    : FIELD_LABEL[f]}
+                </dt>
+                <dd>{describe(f, venue.fields[f].value)}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      )}
+
+      {ratingsEnabled && <GoogleReviews key={venue.id} venue={venue} />}
     </aside>
   );
 }

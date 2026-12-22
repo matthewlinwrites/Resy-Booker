@@ -1,0 +1,3101 @@
+Shared lists, removed 2026-12-22 to keep the take-home small (see README, Future ideas).
+New files are below as full additions. Apply with: git apply docs/future/shared-lists.patch
+The wiring also lived in api/app/infra/models.py (SharedList, ListMember, ListPick), api/app/main.py,
+web/src/App.tsx (Lists tab, hearts), web/src/VenueCard.tsx (WantMark) and web/src/api.ts; those
+versions are appended at the end as reference copies.
+
+diff --git a/api/app/routes/lists.py b/api/app/routes/lists.py
+new file mode 100644
+index 0000000..10066e0
+--- /dev/null
++++ b/api/app/routes/lists.py
+@@ -0,0 +1,264 @@
++"""Shared lists: places a few people want to try, and who wants which.
++
++Only members can see a list; to anyone else it doesn't exist. People join with an invite link that
++works once and lasts a week. Bookings and calendars are never shared through a list.
++"""
++
++from __future__ import annotations
++
++import hashlib
++import secrets
++import uuid
++from collections import defaultdict
++from datetime import UTC, date, datetime, time, timedelta
++from typing import Annotated
++
++from fastapi import APIRouter, HTTPException, Query
++from pydantic import BaseModel, StringConstraints
++from sqlalchemy import delete, select
++from sqlalchemy.dialects.postgresql import insert
++from sqlalchemy.ext.asyncio import AsyncSession
++
++from app.auth import CurrentUser
++from app.domain.city_centroids import centroid_for
++from app.infra.models import ListMember, ListPick, SharedList, User, Venue
++from app.routes.deps import Session
++from app.routes.venues import TZ_BAY, VenueOut, venues_out
++
++router = APIRouter(prefix="/lists", tags=["lists"])
++INVITE_DAYS = 7
++
++
++class ListIn(BaseModel):
++    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
++
++
++class MemberOut(BaseModel):
++    id: int
++    name: str
++
++
++class PickOut(BaseModel):
++    venue_id: uuid.UUID
++    user_ids: list[int]
++
++
++class ListOut(BaseModel):
++    id: uuid.UUID
++    name: str
++    owner_id: int
++    members: list[MemberOut]  # in the order they joined
++    picks: list[PickOut]
++
++
++class InviteOut(BaseModel):
++    token: str
++    expires_at: datetime
++
++
++class InvitePreview(BaseModel):
++    list_name: str
++    invited_by: str
++
++
++def _who(u: User) -> str:
++    return u.display_name or u.email
++
++
++def _hash(token: str) -> str:
++    return hashlib.sha256(token.encode()).hexdigest()
++
++
++async def _outs(session: AsyncSession, lists: list[SharedList]) -> list[ListOut]:
++    ids = [x.id for x in lists]
++    members: dict[uuid.UUID, list[MemberOut]] = defaultdict(list)
++    rows = await session.execute(
++        select(ListMember.list_id, User)
++        .join(User, User.id == ListMember.user_id)
++        .where(ListMember.list_id.in_(ids))
++        .order_by(ListMember.created_at, User.id)
++    )
++    for list_id, u in rows.all():
++        members[list_id].append(MemberOut(id=u.id, name=_who(u)))
++    picks: dict[uuid.UUID, dict[uuid.UUID, list[int]]] = defaultdict(lambda: defaultdict(list))
++    q = select(ListPick).where(ListPick.list_id.in_(ids)).order_by(ListPick.created_at)
++    for p in (await session.execute(q)).scalars():
++        picks[p.list_id][p.venue_id].append(p.user_id)
++    return [
++        ListOut(
++            id=x.id,
++            name=x.name,
++            owner_id=x.owner_id,
++            members=members[x.id],
++            picks=[PickOut(venue_id=v, user_ids=us) for v, us in picks[x.id].items()],
++        )
++        for x in lists
++    ]
++
++
++async def _mine(session: AsyncSession, user: User, list_id: uuid.UUID) -> SharedList:
++    q = (
++        select(SharedList)
++        .join(ListMember, ListMember.list_id == SharedList.id)
++        .where(SharedList.id == list_id, ListMember.user_id == user.id)
++    )
++    found = (await session.execute(q)).scalar_one_or_none()
++    if found is None:  # not a member: "not found", so a list's existence isn't given away
++        raise HTTPException(404, "No such list")
++    return found
++
++
++@router.get("")
++async def my_lists(session: Session, user: CurrentUser) -> list[ListOut]:
++    q = (
++        select(SharedList)
++        .join(ListMember, ListMember.list_id == SharedList.id)
++        .where(ListMember.user_id == user.id)
++        .order_by(SharedList.created_at, SharedList.id)
++    )
++    return await _outs(session, list((await session.execute(q)).scalars()))
++
++
++@router.post("", status_code=201)
++async def create_list(body: ListIn, session: Session, user: CurrentUser) -> ListOut:
++    async with session.begin():
++        x = SharedList(id=uuid.uuid4(), name=body.name, owner_id=user.id)
++        session.add(x)
++        await session.flush()
++        session.add(ListMember(list_id=x.id, user_id=user.id))
++        await session.flush()
++        return (await _outs(session, [x]))[0]
++
++
++@router.delete("/{list_id}", status_code=204)
++async def delete_list(list_id: uuid.UUID, session: Session, user: CurrentUser) -> None:
++    """Delete it for everyone (owner only)."""
++    async with session.begin():
++        x = await _mine(session, user, list_id)
++        if x.owner_id != user.id:
++            raise HTTPException(403, "Only the person who made this list can delete it")
++        await session.delete(x)
++
++
++@router.delete("/{list_id}/members/{user_id}", status_code=204)
++async def remove_member(
++    list_id: uuid.UUID, user_id: int, session: Session, user: CurrentUser
++) -> None:
++    """Leave a list, or (its owner) remove someone. Their picks go with them."""
++    async with session.begin():
++        x = await _mine(session, user, list_id)
++        if user_id != user.id and x.owner_id != user.id:
++            raise HTTPException(403, "Only the person who made this list can remove someone")
++        if user_id == x.owner_id:
++            raise HTTPException(409, "You made this list: delete it instead of leaving")
++        await session.execute(
++            delete(ListMember).where(ListMember.list_id == list_id, ListMember.user_id == user_id)
++        )
++
++
++@router.post("/{list_id}/invite")
++async def invite(list_id: uuid.UUID, session: Session, user: CurrentUser) -> InviteOut:
++    """A new invite link. It replaces the previous one, works once, and lasts a week."""
++    token = secrets.token_urlsafe(24)
++    async with session.begin():
++        x = await _mine(session, user, list_id)
++        x.invite_hash = _hash(token)
++        x.invite_expires_at = datetime.now(UTC) + timedelta(days=INVITE_DAYS)
++        return InviteOut(token=token, expires_at=x.invite_expires_at)
++
++
++async def _invited(session: AsyncSession, token: str) -> SharedList:
++    q = (
++        select(SharedList)
++        .where(
++            SharedList.invite_hash == _hash(token),
++            SharedList.invite_expires_at > datetime.now(UTC),
++        )
++        .with_for_update()  # two people opening one link: only the first gets in
++    )
++    x = (await session.execute(q)).scalar_one_or_none()
++    if x is None:
++        raise HTTPException(
++            404, "This invite link has expired or was already used. Ask for a new one."
++        )
++    return x
++
++
++@router.get("/invites/{token}")
++async def preview_invite(token: str, session: Session, _: CurrentUser) -> InvitePreview:
++    async with session.begin():
++        x = await _invited(session, token)
++        owner = await session.get(User, x.owner_id)
++        assert owner is not None  # foreign key
++        return InvitePreview(list_name=x.name, invited_by=_who(owner))
++
++
++@router.post("/invites/{token}")
++async def accept_invite(token: str, session: Session, user: CurrentUser) -> ListOut:
++    async with session.begin():
++        x = await _invited(session, token)
++        added = await session.execute(
++            insert(ListMember)
++            .values(list_id=x.id, user_id=user.id)
++            .on_conflict_do_nothing()
++            .returning(ListMember.user_id)
++        )
++        if added.scalar_one_or_none() is not None:  # a member trying their own link keeps it open
++            x.invite_hash = x.invite_expires_at = None
++        await session.flush()
++        return (await _outs(session, [x]))[0]
++
++
++@router.put("/{list_id}/picks/{venue_id}")
++async def pick(
++    list_id: uuid.UUID, venue_id: uuid.UUID, session: Session, user: CurrentUser
++) -> ListOut:
++    async with session.begin():
++        x = await _mine(session, user, list_id)
++        if await session.get(Venue, venue_id) is None:
++            raise HTTPException(404, "venue not found")
++        await session.execute(
++            insert(ListPick)
++            .values(list_id=list_id, venue_id=venue_id, user_id=user.id)
++            .on_conflict_do_nothing()
++        )
++        return (await _outs(session, [x]))[0]
++
++
++@router.delete("/{list_id}/picks/{venue_id}")
++async def unpick(
++    list_id: uuid.UUID, venue_id: uuid.UUID, session: Session, user: CurrentUser
++) -> ListOut:
++    """Take back your own pick; other people's stay."""
++    async with session.begin():
++        x = await _mine(session, user, list_id)
++        await session.execute(
++            delete(ListPick).where(
++                ListPick.list_id == list_id,
++                ListPick.venue_id == venue_id,
++                ListPick.user_id == user.id,
++            )
++        )
++        return (await _outs(session, [x]))[0]
++
++
++@router.get("/{list_id}/venues")
++async def list_venues(
++    list_id: uuid.UUID,
++    session: Session,
++    user: CurrentUser,
++    date_: Annotated[date, Query(alias="date", description="dining date")],
++    time_: Annotated[time | None, Query(alias="time")] = None,
++    seats: Annotated[int, Query(ge=1, le=40)] = 2,
++    near: Annotated[str | None, Query(description="city to measure distance from")] = None,
++) -> list[VenueOut]:
++    """The places on a list, with the same per-date answers as search results."""
++    await _mine(session, user, list_id)
++    picked = select(ListPick.venue_id).where(ListPick.list_id == list_id)
++    venues = (
++        (await session.execute(select(Venue).where(Venue.id.in_(picked)).order_by(Venue.name)))
++        .scalars()
++        .all()
++    )
++    origin = centroid_for(near, TZ_BAY) if near else None
++    return await venues_out(session, venues, origin, date_, seats, time_)
+diff --git a/api/tests/integration/test_lists.py b/api/tests/integration/test_lists.py
+new file mode 100644
+index 0000000..7042556
+--- /dev/null
++++ b/api/tests/integration/test_lists.py
+@@ -0,0 +1,149 @@
++"""Shared lists: who can see one, how people join, and whose pick is whose."""
++
++from __future__ import annotations
++
++import asyncio
++import uuid
++from datetime import UTC, date, datetime, timedelta
++from typing import Any
++
++import httpx
++import pytest
++from sqlalchemy import update
++from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
++
++from app.infra.models import SharedList, Venue
++from tests.integration.helpers import register
++
++pytestmark = pytest.mark.db
++Maker = async_sessionmaker[AsyncSession]
++Auth = dict[str, str]
++
++
++async def _venue(sm: Maker, name: str) -> str:
++    vid = uuid.uuid4()
++    async with sm() as s, s.begin():
++        s.add(Venue(id=vid, name=name, name_key=name.lower(), city="San Jose", country="US"))
++    return str(vid)
++
++
++async def _create(c: httpx.AsyncClient, auth: Auth, name: str = "Want to try") -> dict[str, Any]:
++    r = await c.post("/v1/lists", json={"name": name}, headers=auth)
++    assert r.status_code == 201, r.text
++    return r.json()
++
++
++async def _token(c: httpx.AsyncClient, auth: Auth, list_id: str) -> str:
++    r = await c.post(f"/v1/lists/{list_id}/invite", headers=auth)
++    assert r.status_code == 200, r.text
++    return r.json()["token"]
++
++
++async def test_share_a_list_and_see_who_picked_what(
++    app_client: httpx.AsyncClient, sessionmaker: Maker
++) -> None:
++    c = app_client
++    me = await register(c, "me@example.com", name="Matthew")
++    her = await register(c, "claire@example.com", name="Claire")
++    hono, nari = await _venue(sessionmaker, "Hono"), await _venue(sessionmaker, "Nari")
++    lst = await _create(c, me)
++    url = f"/v1/lists/{lst['id']}"
++    await c.put(f"{url}/picks/{hono}", headers=me)
++
++    token = await _token(c, me, lst["id"])
++    r = await c.get(f"/v1/lists/invites/{token}", headers=her)
++    assert r.json() == {"list_name": "Want to try", "invited_by": "Matthew"}
++    joined = (await c.post(f"/v1/lists/invites/{token}", headers=her)).json()
++    assert [m["name"] for m in joined["members"]] == ["Matthew", "Claire"]
++
++    # Picking twice is one pick; each person's is their own.
++    for _ in range(2):
++        assert (await c.put(f"{url}/picks/{hono}", headers=her)).status_code == 200
++    await c.put(f"{url}/picks/{nari}", headers=her)
++    mine = (await c.get("/v1/lists", headers=me)).json()[0]
++    ids = {m["name"]: m["id"] for m in mine["members"]}
++    assert {p["venue_id"]: p["user_ids"] for p in mine["picks"]} == {
++        hono: [ids["Matthew"], ids["Claire"]],
++        nari: [ids["Claire"]],
++    }
++    # I can't take her pick off, only mine; the place stays while she wants it.
++    await c.delete(f"{url}/picks/{nari}", headers=me)
++    left = (await c.delete(f"{url}/picks/{hono}", headers=me)).json()
++    assert {p["venue_id"]: p["user_ids"] for p in left["picks"]} == {
++        hono: [ids["Claire"]],
++        nari: [ids["Claire"]],
++    }
++
++    day = (date.today() + timedelta(days=1)).isoformat()
++    r = await c.get(f"{url}/venues", params={"date": day, "time": "19:00"}, headers=me)
++    assert [(v["name"], v["for_date"]["date"]) for v in r.json()] == [("Hono", day), ("Nari", day)]
++
++    # She leaves: her picks go with her, and she can't look any more.
++    assert (await c.delete(f"{url}/members/{ids['Claire']}", headers=her)).status_code == 204
++    assert (await c.get("/v1/lists", headers=me)).json()[0]["picks"] == []
++    assert (await c.get("/v1/lists", headers=her)).json() == []
++
++
++async def test_a_list_is_invisible_to_everyone_else(
++    app_client: httpx.AsyncClient, sessionmaker: Maker
++) -> None:
++    c = app_client
++    me, other = await register(c, "me@example.com"), await register(c, "other@example.com")
++    v = await _venue(sessionmaker, "Hono")
++    lst = await _create(c, me)
++    url = f"/v1/lists/{lst['id']}"
++    calls = [
++        ("DELETE", url),
++        ("POST", f"{url}/invite"),
++        ("PUT", f"{url}/picks/{v}"),
++        ("DELETE", f"{url}/picks/{v}"),
++        ("DELETE", f"{url}/members/{lst['owner_id']}"),
++        ("GET", f"{url}/venues?date=2026-12-30"),
++    ]
++    for method, path in calls:
++        assert (await c.request(method, path, headers=other)).status_code == 404, path
++        assert (await c.request(method, path)).status_code == 401, path
++    assert (await c.get("/v1/lists", headers=other)).json() == []
++    assert (await c.get("/v1/lists")).status_code == 401
++
++
++async def test_an_invite_works_once_and_expires(
++    app_client: httpx.AsyncClient, sessionmaker: Maker
++) -> None:
++    c = app_client
++    me = await register(c, "me@example.com")
++    a, b = await register(c, "a@example.com"), await register(c, "b@example.com")
++    lst = await _create(c, me)
++    token = await _token(c, me, lst["id"])
++    # Trying your own link doesn't use it up.
++    assert (await c.post(f"/v1/lists/invites/{token}", headers=me)).status_code == 200
++    rs = await asyncio.gather(
++        *(c.post(f"/v1/lists/invites/{token}", headers=who) for who in (a, b))
++    )
++    assert sorted(r.status_code for r in rs) == [200, 404]
++
++    old = await _token(c, me, lst["id"])
++    new = await _token(c, me, lst["id"])  # replaces the old link
++    assert (await c.get(f"/v1/lists/invites/{old}", headers=b)).status_code == 404
++    assert (await c.get(f"/v1/lists/invites/{new}", headers=b)).status_code == 200
++    async with sessionmaker() as s, s.begin():
++        past = datetime.now(UTC) - timedelta(minutes=1)
++        await s.execute(update(SharedList).values(invite_expires_at=past))
++    assert (await c.post(f"/v1/lists/invites/{new}", headers=b)).status_code == 404
++
++
++async def test_only_the_owner_removes_people_or_deletes(app_client: httpx.AsyncClient) -> None:
++    c = app_client
++    me, her = await register(c, "me@example.com"), await register(c, "claire@example.com")
++    lst = await _create(c, me, "  Tahoe trip ")
++    assert lst["name"] == "Tahoe trip"
++    url = f"/v1/lists/{lst['id']}"
++    joined = await c.post(f"/v1/lists/invites/{await _token(c, me, lst['id'])}", headers=her)
++    my_id, her_id = (m["id"] for m in joined.json()["members"])
++    assert (await c.delete(url, headers=her)).status_code == 403
++    assert (await c.delete(f"{url}/members/{my_id}", headers=her)).status_code == 403
++    assert (await c.delete(f"{url}/members/{my_id}", headers=me)).status_code == 409
++    assert (await c.delete(f"{url}/members/{her_id}", headers=me)).status_code == 204
++    assert (await c.delete(url, headers=me)).status_code == 204
++    assert (await c.get("/v1/lists", headers=me)).json() == []
++    assert (await c.post("/v1/lists", json={"name": "  "}, headers=me)).status_code == 422
+diff --git a/api/alembic/versions/20261222_d4f6b8c0e2a3_shared_lists.py b/api/alembic/versions/20261222_d4f6b8c0e2a3_shared_lists.py
+new file mode 100644
+index 0000000..55ee825
+--- /dev/null
++++ b/api/alembic/versions/20261222_d4f6b8c0e2a3_shared_lists.py
+@@ -0,0 +1,77 @@
++"""shared lists: members and the places each of them wants to try
++
++Revision ID: d4f6b8c0e2a3
++Revises: c3e5a7b9d1f2
++Create Date: 2026-12-22 14:00:00
++"""
++
++from collections.abc import Sequence
++
++import sqlalchemy as sa
++from alembic import op
++from sqlalchemy.dialects import postgresql
++
++revision: str = "d4f6b8c0e2a3"
++down_revision: str | None = "c3e5a7b9d1f2"
++branch_labels: str | Sequence[str] | None = None
++depends_on: str | Sequence[str] | None = None
++
++
++def _created() -> sa.Column:  # type: ignore[type-arg]
++    return sa.Column(
++        "created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
++    )
++
++
++def upgrade() -> None:
++    op.create_table(
++        "lists",
++        sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True),
++        sa.Column("name", sa.Text(), nullable=False),
++        sa.Column(
++            "owner_id", sa.Integer(), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False
++        ),
++        sa.Column("invite_hash", sa.Text(), nullable=True, unique=True),
++        sa.Column("invite_expires_at", sa.DateTime(timezone=True), nullable=True),
++        _created(),
++    )
++    op.create_table(
++        "list_members",
++        sa.Column(
++            "list_id",
++            postgresql.UUID(as_uuid=True),
++            sa.ForeignKey("lists.id", ondelete="CASCADE"),
++            primary_key=True,
++        ),
++        sa.Column(
++            "user_id",
++            sa.Integer(),
++            sa.ForeignKey("users.id", ondelete="CASCADE"),
++            primary_key=True,
++            index=True,
++        ),
++        _created(),
++    )
++    op.create_table(
++        "list_picks",
++        sa.Column("list_id", postgresql.UUID(as_uuid=True), primary_key=True),
++        sa.Column(
++            "venue_id",
++            postgresql.UUID(as_uuid=True),
++            sa.ForeignKey("venues.id", ondelete="CASCADE"),
++            primary_key=True,
++        ),
++        sa.Column("user_id", sa.Integer(), primary_key=True),
++        _created(),
++        sa.ForeignKeyConstraint(
++            ["list_id", "user_id"],
++            ["list_members.list_id", "list_members.user_id"],
++            ondelete="CASCADE",
++        ),
++    )
++
++
++def downgrade() -> None:
++    op.drop_table("list_picks")
++    op.drop_table("list_members")
++    op.drop_table("lists")
+diff --git a/web/src/lists.ts b/web/src/lists.ts
+new file mode 100644
+index 0000000..e3a8857
+--- /dev/null
++++ b/web/src/lists.ts
+@@ -0,0 +1,106 @@
++import { useCallback, useEffect, useState } from 'react'
++import { api, type SharedList, type Venue } from './api'
++
++const ACTIVE = 'tablefortwo.activeList'
++const DEFAULT_NAME = 'Want to try'
++const REFRESH_MS = 30_000
++
++/** Who wants a place, from one member's point of view. */
++export interface Wanted {
++  mine: boolean
++  others: string[] // names
++  everyone: boolean // more than one member, and all of them picked it
++}
++
++export function wanted(list: SharedList | null, venueId: string, me: number): Wanted {
++  const ids = list?.picks.find((p) => p.venue_id === venueId)?.user_ids ?? []
++  const members = list?.members ?? []
++  return {
++    mine: ids.includes(me),
++    others: members.filter((m) => m.id !== me && ids.includes(m.id)).map((m) => m.name),
++    everyone: members.length > 1 && members.every((m) => ids.includes(m.id)),
++  }
++}
++
++export function wantedLabel(w: Wanted, members: number): string | null {
++  if (w.everyone) return members === 2 ? 'You both want this' : 'Everyone wants this'
++  if (w.others.length === 0) return null
++  return `${w.others.join(' and ')} ${w.others.length === 1 ? 'wants' : 'want'} this`
++}
++
++/** The places most people picked first, then nearest. */
++export function byAgreement(list: SharedList, venues: Venue[]): Venue[] {
++  const votes = new Map(list.picks.map((p) => [p.venue_id, p.user_ids.length]))
++  return venues
++    .filter((v) => votes.has(v.id)) // just unpicked: gone before the refetch
++    .sort(
++      (a, b) =>
++        votes.get(b.id)! - votes.get(a.id)! ||
++        (a.distance_miles ?? Infinity) - (b.distance_miles ?? Infinity) ||
++        a.name.localeCompare(b.name),
++    )
++}
++
++/** The invite token this page was opened with (?join=…), if any. */
++export const joinToken = () => new URLSearchParams(window.location.search).get('join')
++export const inviteLink = (token: string) => `${window.location.origin}/?join=${encodeURIComponent(token)}`
++export function clearJoinToken() {
++  const url = new URL(window.location.href)
++  url.searchParams.delete('join')
++  window.history.replaceState(null, '', url)
++}
++
++/** Your lists, kept fresh so the other person's picks show up without a reload. */
++export function useLists(watching: boolean) {
++  const [lists, setLists] = useState<SharedList[]>([])
++  const [activeId, setActiveId] = useState(() => localStorage.getItem(ACTIVE))
++  const [error, setError] = useState<string | null>(null)
++  const active = lists.find((l) => l.id === activeId) ?? lists[0] ?? null
++
++  const load = useCallback(
++    () =>
++      api.lists().then(
++        (xs) => {
++          setLists(xs)
++          setError(null)
++        },
++        (e: Error) => setError(`Couldn't load your lists: ${e.message}`),
++      ),
++    [],
++  )
++  useEffect(() => {
++    load()
++    window.addEventListener('focus', load)
++    const timer = watching ? setInterval(load, REFRESH_MS) : undefined
++    return () => {
++      window.removeEventListener('focus', load)
++      clearInterval(timer)
++    }
++  }, [load, watching])
++
++  const select = (id: string) => {
++    localStorage.setItem(ACTIVE, id)
++    setActiveId(id)
++  }
++  const put = (l: SharedList) => setLists((xs) => (xs.some((x) => x.id === l.id) ? xs.map((x) => (x.id === l.id ? l : x)) : [...xs, l]))
++
++  const create = async (name: string) => {
++    const l = await api.createList(name)
++    put(l)
++    select(l.id)
++    return l
++  }
++  /** Add or take back your pick on the active list; the first heart ever makes the list. */
++  const toggle = async (venueId: string, want: boolean) => {
++    const l = active ?? (await create(DEFAULT_NAME))
++    put(await (want ? api.pick(l.id, venueId) : api.unpick(l.id, venueId)))
++  }
++  const join = async (token: string) => {
++    const l = await api.acceptInvite(token)
++    put(l)
++    select(l.id)
++  }
++  return { lists, active, error, load, select, create, toggle, join }
++}
++
++export type Lists = ReturnType<typeof useLists>
+diff --git a/web/src/lists.test.ts b/web/src/lists.test.ts
+new file mode 100644
+index 0000000..bf6da81
+--- /dev/null
++++ b/web/src/lists.test.ts
+@@ -0,0 +1,43 @@
++import { describe, expect, it } from 'vitest'
++import type { SharedList, Venue } from './api'
++import { byAgreement, wanted, wantedLabel } from './lists'
++
++const ME = 1
++const list = (members: [number, string][], picks: Record<string, number[]>): SharedList => ({
++  id: 'l',
++  name: 'Want to try',
++  owner_id: ME,
++  members: members.map(([id, name]) => ({ id, name })),
++  picks: Object.entries(picks).map(([venue_id, user_ids]) => ({ venue_id, user_ids })),
++})
++const two: [number, string][] = [[1, 'Matthew'], [2, 'Claire']]
++const label = (l: SharedList, v: string) => wantedLabel(wanted(l, v, ME), l.members.length)
++
++describe('who wants a place', () => {
++  const l = list(two, { both: [1, 2], hers: [2], mine: [1] })
++  it('says so from my side', () => {
++    expect(label(l, 'both')).toBe('You both want this')
++    expect(label(l, 'hers')).toBe('Claire wants this')
++    expect(label(l, 'mine')).toBeNull()
++    expect(label(l, 'nobody')).toBeNull()
++    expect(wanted(l, 'mine', ME).mine).toBe(true)
++  })
++  it('is not agreement when the list has only me, or there is no list', () => {
++    expect(wanted(list([[1, 'Matthew']], { a: [1] }), 'a', ME).everyone).toBe(false)
++    expect(wanted(null, 'a', ME)).toEqual({ mine: false, others: [], everyone: false })
++  })
++  it('handles a bigger group', () => {
++    const three = list([...two, [3, 'Sam']], { all: [1, 2, 3], some: [2, 3] })
++    expect(label(three, 'all')).toBe('Everyone wants this')
++    expect(label(three, 'some')).toBe('Claire and Sam want this')
++  })
++})
++
++describe('byAgreement', () => {
++  it('puts shared picks first, then nearest, and drops places no longer picked', () => {
++    const v = (id: string, miles: number | null) => ({ id, name: id, distance_miles: miles }) as Venue
++    const l = list(two, { far: [1, 2], near: [2], mid: [1], unknown: [1] })
++    const got = byAgreement(l, [v('unknown', null), v('mid', 5), v('gone', 0), v('near', 1), v('far', 30)])
++    expect(got.map((x) => x.id)).toEqual(['far', 'near', 'mid', 'unknown'])
++  })
++})
+diff --git a/web/src/JoinInvite.tsx b/web/src/JoinInvite.tsx
+new file mode 100644
+index 0000000..2138133
+--- /dev/null
++++ b/web/src/JoinInvite.tsx
+@@ -0,0 +1,48 @@
++import { useEffect, useState } from 'react'
++import { api } from './api'
++import { clearJoinToken, joinToken, type Lists } from './lists'
++
++/** Opened from an invite link: say whose list it is, and join only when they agree to. */
++export default function JoinInvite({ lists, onJoined }: { lists: Lists; onJoined: () => void }) {
++  const [token, setToken] = useState(joinToken)
++  const [invite, setInvite] = useState<{ list_name: string; invited_by: string } | null>(null)
++  const [error, setError] = useState<string | null>(null)
++  const [busy, setBusy] = useState(false)
++
++  useEffect(() => {
++    if (token) api.previewInvite(token).then(setInvite, (e: Error) => setError(e.message))
++  }, [token])
++
++  if (!token || (!invite && !error)) return null
++  const close = () => {
++    clearJoinToken()
++    setToken(null)
++  }
++  return (
++    <p className="notice small" role="status">
++      {error ?? `Join ${invite!.invited_by}'s list "${invite!.list_name}"? You'll see each other's picks.`}{' '}
++      {!error && (
++        <button
++          className="primary"
++          disabled={busy}
++          onClick={() => {
++            setBusy(true)
++            lists
++              .join(token)
++              .then(() => {
++                close()
++                onJoined()
++              })
++              .catch((e: Error) => setError(e.message))
++              .finally(() => setBusy(false))
++          }}
++        >
++          Join list
++        </button>
++      )}{' '}
++      <button className="link" onClick={close}>
++        {error ? 'Dismiss' : 'Not now'}
++      </button>
++    </p>
++  )
++}
+diff --git a/web/src/ListHeader.tsx b/web/src/ListHeader.tsx
+new file mode 100644
+index 0000000..1b5931b
+--- /dev/null
++++ b/web/src/ListHeader.tsx
+@@ -0,0 +1,154 @@
++import { useState } from 'react'
++import { api } from './api'
++import { inviteLink, type Lists } from './lists'
++
++const LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)
++
++/** Which list, who's on it, and inviting someone. */
++export default function ListHeader({ lists, me }: { lists: Lists; me: number }) {
++  const { active } = lists
++  const [link, setLink] = useState<{ list: string; url: string } | null>(null)
++  const [copied, setCopied] = useState(false)
++  const [naming, setNaming] = useState(false)
++  const [name, setName] = useState('')
++  const [confirming, setConfirming] = useState<string | null>(null) // the list about to go
++  const [error, setError] = useState<string | null>(null)
++  const [busy, setBusy] = useState(false)
++  const run = (work: () => Promise<unknown>) => {
++    setBusy(true)
++    setError(null)
++    work()
++      .catch((e: Error) => setError(e.message))
++      .finally(() => setBusy(false))
++  }
++
++  const owner = active?.owner_id === me
++  const others = active?.members.filter((m) => m.id !== me) ?? []
++  const shownLink = active && link?.list === active.id ? link.url : null
++
++  return (
++    <div className="list-head">
++      {lists.lists.length > 1 ? (
++        <select aria-label="List" value={active?.id} onChange={(e) => lists.select(e.target.value)}>
++          {lists.lists.map((l) => (
++            <option key={l.id} value={l.id}>
++              {l.name}
++            </option>
++          ))}
++        </select>
++      ) : (
++        <h2>{active?.name ?? 'Your lists'}</h2>
++      )}
++
++      {active && (
++        <>
++          <p className="muted small">
++            {others.length === 0 ? 'Only you so far' : `You and ${others.map((m) => m.name).join(', ')}`}
++          </p>
++          {owner &&
++            others.map((m) => (
++              <button
++                key={m.id}
++                className="link small"
++                disabled={busy}
++                onClick={() => run(async () => (await api.removeMember(active.id, m.id), await lists.load()))}
++              >
++                Remove {m.name}
++              </button>
++            ))}
++          {shownLink ? (
++            <div className="invite small">
++              <input readOnly aria-label="Invite link" value={shownLink} onFocus={(e) => e.target.select()} />
++              <button
++                className="primary"
++                onClick={() => run(async () => (await navigator.clipboard.writeText(shownLink), setCopied(true)))}
++              >
++                {copied ? 'Copied' : 'Copy'}
++              </button>
++              <p className="muted">
++                Send this to one person. It works once, for 7 days. They'll see this list, not your bookings or calendar.
++              </p>
++              {LOCAL && <p className="status wait">This link only opens on this computer until the app is hosted online.</p>}
++            </div>
++          ) : (
++            <button
++              className="primary"
++              disabled={busy}
++              onClick={() =>
++                run(async () => {
++                  const { token } = await api.inviteToList(active.id)
++                  setCopied(false)
++                  setLink({ list: active.id, url: inviteLink(token) })
++                })
++              }
++            >
++              Invite someone
++            </button>
++          )}
++        </>
++      )}
++
++      {naming ? (
++        <form
++          className="actions"
++          onSubmit={(e) => {
++            e.preventDefault()
++            run(async () => {
++              await lists.create(name)
++              setNaming(false)
++              setName('')
++            })
++          }}
++        >
++          <input
++            autoFocus
++            required
++            maxLength={60}
++            aria-label="List name"
++            placeholder="e.g. Tahoe trip"
++            value={name}
++            onChange={(e) => setName(e.target.value)}
++          />
++          <button className="primary" disabled={busy}>
++            Create
++          </button>
++          <button type="button" className="link" onClick={() => setNaming(false)}>
++            Cancel
++          </button>
++        </form>
++      ) : active && confirming === active.id ? (
++        <div className="actions small">
++          <span>{owner ? `Delete "${active.name}" for everyone?` : `Leave "${active.name}"? Your picks go too.`}</span>
++          <button
++            className="ghost"
++            disabled={busy}
++            onClick={() =>
++              run(async () => {
++                await (owner ? api.deleteList(active.id) : api.removeMember(active.id, me))
++                setConfirming(null)
++                await lists.load()
++              })
++            }
++          >
++            {owner ? 'Delete' : 'Leave'}
++          </button>
++          <button className="link" onClick={() => setConfirming(null)}>
++            Cancel
++          </button>
++        </div>
++      ) : (
++        <div className="actions small">
++          <button className="link" onClick={() => setNaming(true)}>
++            New list
++          </button>
++          {active && (
++            <button className="link" onClick={() => setConfirming(active.id)}>
++              {owner ? 'Delete list' : 'Leave list'}
++            </button>
++          )}
++        </div>
++      )}
++      {(error || lists.error) && <p className="error small">{error ?? lists.error}</p>}
++    </div>
++  )
++}
+
+===== reference copy: api/app/infra/models.py =====
+# """SQLAlchemy models. Claims are append-only; resolved_fields and discrepancies are derived."""
+# 
+# from __future__ import annotations
+# 
+# import uuid
+# from datetime import date, datetime, time
+# from typing import Any
+# 
+# from sqlalchemy import (
+#     BigInteger,
+#     Boolean,
+#     CheckConstraint,
+#     Date,
+#     DateTime,
+#     Float,
+#     ForeignKey,
+#     ForeignKeyConstraint,
+#     Index,
+#     Integer,
+#     Text,
+#     Time,
+#     UniqueConstraint,
+#     func,
+#     text,
+# )
+# from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
+# from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+# 
+# 
+# class Base(DeclarativeBase):
+#     pass
+# 
+# 
+# def _now_col() -> Mapped[datetime]:
+#     return mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+# 
+# 
+# class Venue(Base):
+#     __tablename__ = "venues"
+#     __table_args__ = (
+#         Index("ix_venues_city_name_key", "city", "name_key"),
+#         Index(
+#             "ix_venues_name_trgm",
+#             "name",
+#             postgresql_using="gin",
+#             postgresql_ops={"name": "gin_trgm_ops"},
+#         ),
+#     )
+# 
+#     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+#     name: Mapped[str] = mapped_column(Text, nullable=False)
+#     name_key: Mapped[str] = mapped_column(Text, nullable=False)  # normalized for matching
+#     city: Mapped[str] = mapped_column(Text, nullable=False)
+#     country: Mapped[str | None] = mapped_column(Text)  # ISO 3166-1 alpha-2
+#     address: Mapped[str | None] = mapped_column(Text)
+#     website: Mapped[str | None] = mapped_column(Text)
+#     lat: Mapped[float | None] = mapped_column(Float)
+#     lng: Mapped[float | None] = mapped_column(Float)
+#     geocode_source: Mapped[str | None] = mapped_column(Text)
+#     time_zone: Mapped[str | None] = mapped_column(Text)  # IANA
+#     pearl_slug: Mapped[str | None] = mapped_column(Text, unique=True)
+#     created_at: Mapped[datetime] = _now_col()
+#     updated_at: Mapped[datetime] = mapped_column(
+#         DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+#     )
+# 
+# 
+# class VenueExternalId(Base):
+#     __tablename__ = "venue_external_ids"
+# 
+#     system: Mapped[str] = mapped_column(Text, primary_key=True)  # google_place|resy|tock|...
+#     external_id: Mapped[str] = mapped_column(Text, primary_key=True)
+#     venue_id: Mapped[uuid.UUID] = mapped_column(
+#         ForeignKey("venues.id", ondelete="CASCADE"), nullable=False, index=True
+#     )
+#     match_score: Mapped[float | None] = mapped_column(Float)
+#     matched_by: Mapped[str] = mapped_column(Text, nullable=False)  # exact|fuzzy|human
+#     created_at: Mapped[datetime] = _now_col()
+# 
+# 
+# class Source(Base):
+#     __tablename__ = "sources"
+#     __table_args__ = (
+#         UniqueConstraint("kind", "url", "content_sha256", name="uq_sources_identity"),
+#     )
+# 
+#     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+#     kind: Mapped[str] = mapped_column(Text, nullable=False)  # pearl_csv|venue_site|manual_check
+#     url: Mapped[str] = mapped_column(Text, nullable=False)
+#     content_sha256: Mapped[str] = mapped_column(Text, nullable=False)
+#     license: Mapped[str | None] = mapped_column(Text)
+#     http_status: Mapped[int | None] = mapped_column(Integer)
+#     robots_allowed: Mapped[bool | None] = mapped_column(Boolean)
+#     fetched_at: Mapped[datetime] = _now_col()
+# 
+# 
+# class Claim(Base):
+#     __tablename__ = "claims"
+#     __table_args__ = (
+#         # One claim per field per source record (e.g. CSV line): re-importing the same source
+#         # version is a no-op, but two rows of one source that disagree are both kept.
+#         UniqueConstraint(
+#             "venue_id", "field", "source_id", "source_ref", name="uq_claims_venue_field_source_ref"
+#         ),
+#         Index("ix_claims_venue_field_observed", "venue_id", "field", "observed_at"),
+#     )
+# 
+#     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+#     venue_id: Mapped[uuid.UUID] = mapped_column(
+#         ForeignKey("venues.id", ondelete="CASCADE"), nullable=False
+#     )
+#     field: Mapped[str] = mapped_column(Text, nullable=False)
+#     value: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+#     source_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("sources.id"), nullable=False)
+#     source_ref: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+#     method: Mapped[str] = mapped_column(Text, nullable=False)
+#     evidence: Mapped[str | None] = mapped_column(Text)
+#     confidence: Mapped[float] = mapped_column(Float, nullable=False, server_default="0.5")
+#     observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+#     actor: Mapped[str] = mapped_column(Text, nullable=False, server_default="system")
+#     meta: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, server_default="{}")
+#     superseded_by: Mapped[int | None] = mapped_column(ForeignKey("claims.id"))
+#     created_at: Mapped[datetime] = _now_col()
+# 
+# 
+# class ResolvedField(Base):
+#     """Current best value per (venue, field), recomputed by reconcile from active claims."""
+# 
+#     __tablename__ = "resolved_fields"
+# 
+#     venue_id: Mapped[uuid.UUID] = mapped_column(
+#         ForeignKey("venues.id", ondelete="CASCADE"), primary_key=True
+#     )
+#     field: Mapped[str] = mapped_column(Text, primary_key=True)
+#     claim_id: Mapped[int] = mapped_column(ForeignKey("claims.id"), nullable=False)
+#     value: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+#     # verified|single_source|conflict|stale|unverifiable
+#     status: Mapped[str] = mapped_column(Text, nullable=False)
+#     resolved_at: Mapped[datetime] = _now_col()
+# 
+# 
+# class Discrepancy(Base):
+#     __tablename__ = "discrepancies"
+#     __table_args__ = (
+#         Index(
+#             "uq_discrepancies_open",
+#             "venue_id",
+#             "field",
+#             "kind",
+#             unique=True,
+#             postgresql_where=text("status = 'open'"),
+#         ),
+#         Index("ix_discrepancies_status_kind", "status", "kind"),
+#         # Closed = anything but 'open': fixed (data changed, reconcile closed it), acknowledged
+#         # (an admin agreed, nothing to change), dismissed (the finding was wrong).
+#         CheckConstraint(
+#             "status IN ('open', 'fixed', 'acknowledged', 'dismissed')",
+#             name="ck_discrepancies_status",
+#         ),
+#     )
+# 
+#     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+#     venue_id: Mapped[uuid.UUID] = mapped_column(
+#         ForeignKey("venues.id", ondelete="CASCADE"), nullable=False
+#     )
+#     field: Mapped[str] = mapped_column(Text, nullable=False)
+#     # conflict|stale|unverifiable|invalid|noncanonical_url|possible_duplicate
+#     kind: Mapped[str] = mapped_column(Text, nullable=False)
+#     claim_ids: Mapped[list[int]] = mapped_column(ARRAY(BigInteger), nullable=False)
+#     detail: Mapped[str] = mapped_column(Text, nullable=False)
+#     status: Mapped[str] = mapped_column(Text, nullable=False, server_default="open")
+#     resolution_claim_id: Mapped[int | None] = mapped_column(ForeignKey("claims.id"))
+#     resolved_by: Mapped[str | None] = mapped_column(Text)
+#     created_at: Mapped[datetime] = _now_col()
+#     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+# 
+# 
+# class Job(Base):
+#     __tablename__ = "jobs"
+#     __table_args__ = (
+#         Index(
+#             "ix_jobs_ready",
+#             "run_after",
+#             "id",
+#             postgresql_where=text("status = 'queued'"),
+#         ),
+#     )
+# 
+#     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+#     kind: Mapped[str] = mapped_column(Text, nullable=False)
+#     payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, server_default="{}")
+#     status: Mapped[str] = mapped_column(Text, nullable=False, server_default="queued")
+#     attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+#     max_attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default="5")
+#     run_after: Mapped[datetime] = _now_col()
+#     last_error: Mapped[str | None] = mapped_column(Text)
+#     locked_by: Mapped[str | None] = mapped_column(Text)
+#     locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+#     dedupe_key: Mapped[str | None] = mapped_column(Text, unique=True)
+#     result: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+#     created_at: Mapped[datetime] = _now_col()
+#     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+# 
+# 
+# class AuditLog(Base):
+#     __tablename__ = "audit_log"
+# 
+#     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+#     actor: Mapped[str] = mapped_column(Text, nullable=False)
+#     action: Mapped[str] = mapped_column(Text, nullable=False)
+#     entity: Mapped[str] = mapped_column(Text, nullable=False)
+#     entity_id: Mapped[str] = mapped_column(Text, nullable=False)
+#     diff: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, server_default="{}")
+#     at: Mapped[datetime] = _now_col()
+# 
+# 
+# class User(Base):
+#     """An account: email + bcrypt password hash, as in ~/travel-bot."""
+# 
+#     __tablename__ = "users"
+# 
+#     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+#     email: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+#     hashed_password: Mapped[str] = mapped_column(Text, nullable=False)
+#     display_name: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+#     created_at: Mapped[datetime] = _now_col()
+# 
+# 
+# class GoogleToken(Base):
+#     """A user's Google Calendar connection, one per account.
+# 
+#     Tokens are Fernet-encrypted with settings.google_token_encryption_key; the database alone
+#     can't be used to read or write anyone's calendar.
+#     """
+# 
+#     __tablename__ = "google_tokens"
+# 
+#     user_id: Mapped[int] = mapped_column(
+#         Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+#     )
+#     access_token: Mapped[str] = mapped_column(Text, nullable=False)
+#     refresh_token: Mapped[str] = mapped_column(Text, nullable=False)
+#     token_expiry: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+#     scopes: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+#     email: Mapped[str | None] = mapped_column(Text)
+#     created_at: Mapped[datetime] = _now_col()
+#     updated_at: Mapped[datetime] = _now_col()
+# 
+# 
+# class Booking(Base):
+#     """A table someone booked on Resy and told us about. Private to the account that saved it."""
+# 
+#     __tablename__ = "bookings"
+# 
+#     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+#     user_id: Mapped[int] = mapped_column(
+#         Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+#     )
+#     venue_id: Mapped[uuid.UUID | None] = mapped_column(
+#         UUID(as_uuid=True), ForeignKey("venues.id", ondelete="SET NULL")
+#     )
+#     name: Mapped[str] = mapped_column(Text, nullable=False)
+#     city: Mapped[str] = mapped_column(Text, nullable=False)
+#     day: Mapped[date] = mapped_column(Date, nullable=False)
+#     at: Mapped[time] = mapped_column(Time, nullable=False)
+#     party: Mapped[int] = mapped_column(Integer, nullable=False)
+#     resy_url: Mapped[str | None] = mapped_column(Text)
+#     google_event_id: Mapped[str | None] = mapped_column(Text)
+#     google_link: Mapped[str | None] = mapped_column(Text)
+#     created_at: Mapped[datetime] = _now_col()
+# 
+# 
+# class VenueSubmission(Base):
+#     """A restaurant someone suggested. It becomes a Venue only when an admin approves it."""
+# 
+#     __tablename__ = "venue_submissions"
+#     __table_args__ = (
+#         CheckConstraint(
+#             "status IN ('open', 'approved', 'rejected')", name="ck_venue_submissions_status"
+#         ),
+#         # The same restaurant can wait only once, however many people suggest it.
+#         Index(
+#             "uq_venue_submissions_open_resy_id",
+#             "resy_id",
+#             unique=True,
+#             postgresql_where=text("status = 'open'"),
+#         ),
+#     )
+# 
+#     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+#     submitted_by: Mapped[int] = mapped_column(
+#         Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+#     )
+#     name: Mapped[str] = mapped_column(Text, nullable=False)
+#     resy_url: Mapped[str] = mapped_column(Text, nullable=False)  # canonical
+#     resy_id: Mapped[str] = mapped_column(Text, nullable=False)
+#     address: Mapped[str] = mapped_column(Text, nullable=False)
+#     website: Mapped[str | None] = mapped_column(Text)
+#     status: Mapped[str] = mapped_column(Text, nullable=False, server_default="open")
+#     note: Mapped[str | None] = mapped_column(Text)  # why it was rejected, for the submitter
+#     reviewed_by: Mapped[int | None] = mapped_column(
+#         Integer, ForeignKey("users.id", ondelete="SET NULL")
+#     )
+#     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+#     venue_id: Mapped[uuid.UUID | None] = mapped_column(
+#         UUID(as_uuid=True), ForeignKey("venues.id", ondelete="SET NULL")
+#     )
+#     created_at: Mapped[datetime] = _now_col()
+# 
+# 
+# class SharedList(Base):
+#     """Places a few people want to try, e.g. "Want to try" or "Tahoe trip". Members only."""
+# 
+#     __tablename__ = "lists"
+# 
+#     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+#     name: Mapped[str] = mapped_column(Text, nullable=False)
+#     owner_id: Mapped[int] = mapped_column(
+#         Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+#     )
+#     # SHA-256 of the one open invite link, cleared when someone uses it.
+#     invite_hash: Mapped[str | None] = mapped_column(Text, unique=True)
+#     invite_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+#     created_at: Mapped[datetime] = _now_col()
+# 
+# 
+# class ListMember(Base):
+#     __tablename__ = "list_members"
+# 
+#     list_id: Mapped[uuid.UUID] = mapped_column(
+#         UUID(as_uuid=True), ForeignKey("lists.id", ondelete="CASCADE"), primary_key=True
+#     )
+#     user_id: Mapped[int] = mapped_column(
+#         Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True
+#     )
+#     created_at: Mapped[datetime] = _now_col()
+# 
+# 
+# class ListPick(Base):
+#     """One member wants to try one place. A place is on the list while anyone still picks it,
+#     and someone who leaves takes their picks with them."""
+# 
+#     __tablename__ = "list_picks"
+#     __table_args__ = (
+#         ForeignKeyConstraint(
+#             ["list_id", "user_id"],
+#             ["list_members.list_id", "list_members.user_id"],
+#             ondelete="CASCADE",
+#         ),
+#     )
+# 
+#     list_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+#     venue_id: Mapped[uuid.UUID] = mapped_column(
+#         UUID(as_uuid=True), ForeignKey("venues.id", ondelete="CASCADE"), primary_key=True
+#     )
+#     user_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+#     created_at: Mapped[datetime] = _now_col()
+
+===== reference copy: web/src/App.tsx =====
+# import { useCallback, useEffect, useState } from "react";
+# import {
+#   api,
+#   type Filters,
+#   type PlaceName,
+#   type Scope,
+#   type Stats,
+#   type Submission,
+#   type Venue,
+#   type VenueFilters,
+# } from "./api";
+# import AddVenue from "./AddVenue";
+# import Approvals from "./Approvals";
+# import {
+#   bookingCalendar,
+#   releaseReminder,
+#   upcoming,
+#   useBookings,
+#   type Booking,
+# } from "./bookings";
+# import { useAuth } from "./auth";
+# import { useGoogle } from "./google";
+# import CalendarView from "./CalendarView";
+# import JoinInvite from "./JoinInvite";
+# import ListHeader from "./ListHeader";
+# import MapView from "./MapView";
+# import PlacePicker from "./PlacePicker";
+# import ReviewQueue from "./ReviewQueue";
+# import VenueCard from "./VenueCard";
+# import VenueDetail from "./VenueDetail";
+# import { byAgreement, useLists, wanted, wantedLabel } from "./lists";
+# import { compareVenues, rank } from "./sort";
+# import { ratingsEnabled, useRatings } from "./ratings";
+# import { bookable, clock, firstDay, isoDay, shortDate, timesFor } from "./time";
+# 
+# type Tab = "find" | "lists" | "upcoming" | "calendar" | "approvals";
+# 
+# /**
+#  * Two ways in. "place": you know the restaurant, so name it, then say when and how many.
+#  * "browse": you don't, so say where, when and how many, then narrow the results.
+#  */
+# type Mode = "browse" | "place";
+# 
+# /** The questions a search starts with. Everything else is a filter on the results. */
+# interface Search {
+#   where: string; // a city
+#   date: string;
+#   time: string;
+#   party: number;
+# }
+# 
+# interface Refine {
+#   cuisine?: string;
+#   miles?: number;
+#   credit?: boolean;
+#   walkIns?: boolean;
+#   stars?: number;
+#   sort?: "distance" | "rating";
+# }
+# 
+# export default function App() {
+#   const [tab, setTab] = useState<Tab>("find");
+#   const [search, setSearch] = useState<Search>({
+#     where: "Mountain View",
+#     date: isoDay(1),
+#     time: "19:00",
+#     party: 2,
+#   });
+#   const [mode, setMode] = useState<Mode>("browse");
+#   const [searched, setSearched] = useState(false);
+#   const [places, setPlaces] = useState<PlaceName[]>([]);
+#   const [place, setPlace] = useState<PlaceName | null>(null); // the restaurant they named
+#   const [placeVenue, setPlaceVenue] = useState<Venue | null>(null); // its answer for this date
+#   const [refine, setRefine] = useState<Refine>({ miles: 10 }); // one city alone is often one restaurant
+#   const [options, setOptions] = useState<Filters | null>(null);
+#   const [venues, setVenues] = useState<Venue[]>([]);
+#   const [planB, setPlanB] = useState<Venue[]>([]);
+#   const [stats, setStats] = useState<Stats | null>(null);
+#   const [scope, setScope] = useState<Scope | null>(null);
+#   const [selectedId, setSelectedId] = useState<string | null>(null);
+#   const [error, setError] = useState<string | null>(null);
+#   const bookings = useBookings();
+#   const google = useGoogle();
+#   const { user, logout } = useAuth();
+#   const [version, setVersion] = useState(0); // bump to refetch after a write
+#   const refresh = useCallback(() => setVersion((n) => n + 1), []);
+# 
+#   const isAdmin = !!user?.is_admin;
+#   const [toApprove, setToApprove] = useState<Submission[]>([]);
+#   const loadApprovals = useCallback(() => {
+#     if (isAdmin)
+#       api
+#         .submissionQueue()
+#         .then(setToApprove)
+#         .catch(() => {});
+#   }, [isAdmin]);
+#   useEffect(loadApprovals, [loadApprovals, tab]); // tab: someone may have suggested one since
+# 
+#   useEffect(() => {
+#     api
+#       .regions()
+#       .then(setScope)
+#       .catch(() => {});
+#   }, []);
+#   useEffect(() => {
+#     api
+#       .stats()
+#       .then(setStats)
+#       .catch(() => {});
+#     api
+#       .filters()
+#       .then(setOptions)
+#       .catch(() => {});
+#     api
+#       .venueNames()
+#       .then(setPlaces)
+#       .catch(() => {});
+#   }, [version]);
+# 
+#   const query = useCallback(
+#     (overrides: Partial<VenueFilters> = {}): VenueFilters => ({
+#       region: scope?.regions[0]?.key,
+#       provider: "resy",
+#       date: search.date,
+#       seats: search.party,
+#       time: search.time,
+#       near: search.where,
+#       miles: refine.miles,
+#       cuisine: refine.cuisine,
+#       resy_credit: refine.credit ? "eligible" : undefined,
+#       walk_ins: refine.walkIns || undefined,
+#       ...overrides,
+#     }),
+#     [scope, search, refine],
+#   );
+# 
+#   useEffect(() => {
+#     if (!searched || mode !== "browse") return;
+#     let stale = false; // ignore responses that arrive after a newer request was made
+#     api
+#       .venues(query())
+#       .then((page) => {
+#         if (stale) return;
+#         setVenues(page.items);
+#         setError(null);
+#       })
+#       .catch(
+#         (err) =>
+#           !stale &&
+#           setError(
+#             `Can't reach the API (is \`make api\` running?): ${err.message}`,
+#           ),
+#       );
+#     return () => {
+#       stale = true;
+#     };
+#   }, [searched, mode, query, version]);
+# 
+#   const placeId = place?.id;
+#   useEffect(() => {
+#     if (!searched || mode !== "place" || !placeId) return;
+#     let stale = false;
+#     api
+#       .venue(placeId, {
+#         date: search.date,
+#         time: search.time,
+#         seats: search.party,
+#       })
+#       .then((v) => {
+#         if (stale) return;
+#         setPlaceVenue(v);
+#         setError(null);
+#       })
+#       .catch(
+#         (e: Error) => !stale && setError(`Couldn't look that up: ${e.message}`),
+#       );
+#     return () => {
+#       stale = true;
+#     };
+#   }, [searched, mode, placeId, search, version]);
+#   const named = placeId && placeVenue?.id === placeId ? placeVenue : null;
+# 
+#   // Plan B: when few places can actually seat you, show the closest ones that can, by distance.
+#   // Never a place that is closed that day or not open at your time: a fallback must be bookable.
+#   // The credit filter still applies: someone spending the credit has no use for a place without it.
+#   const seatable = venues.filter((v) => rank(v) < 2).length;
+#   useEffect(() => {
+#     if (!searched || seatable >= 3) {
+#       setPlanB([]);
+#       return;
+#     }
+#     let stale = false;
+#     api
+#       .venues(query({ miles: 25, walk_ins: undefined }))
+#       .then((page) => {
+#         if (stale) return;
+#         const shown = new Set(venues.map((v) => v.id));
+#         setPlanB(
+#           page.items.filter((v) => !shown.has(v.id) && rank(v) < 2).slice(0, 5),
+#         );
+#       })
+#       .catch(() => {});
+#     return () => {
+#       stale = true;
+#     };
+#   }, [searched, seatable, venues, query]);
+# 
+#   // The shared list open in the Lists tab, with the same per-date answers as search results.
+#   const lists = useLists(tab === "lists");
+#   const [listed, setListed] = useState<Venue[]>([]);
+#   const listId = lists.active?.id;
+#   const picked =
+#     lists.active?.picks
+#       .map((p) => p.venue_id)
+#       .sort()
+#       .join() ?? "";
+#   useEffect(() => {
+#     if (tab !== "lists" || !listId || !picked) return setListed([]);
+#     let stale = false;
+#     api
+#       .listVenues(listId, {
+#         date: search.date,
+#         time: search.time,
+#         seats: search.party,
+#         near: search.where,
+#       })
+#       .then((xs) => {
+#         if (stale) return;
+#         setListed(xs);
+#         setError(null);
+#       })
+#       .catch(
+#         (e: Error) =>
+#           !stale && setError(`Couldn't load this list: ${e.message}`),
+#       );
+#     return () => {
+#       stale = true;
+#     };
+#   }, [tab, listId, picked, search, version]);
+#   const onList = lists.active ? byAgreement(lists.active, listed) : [];
+# 
+#   const ratings = useRatings([
+#     ...venues,
+#     ...planB,
+#     ...listed,
+#     ...(named ? [named] : []),
+#   ]);
+#   const starsOk = (v: Venue) =>
+#     !refine.stars || (ratings[v.id]?.stars ?? 0) >= refine.stars;
+#   const stars = (v: Venue) => ratings[v.id]?.stars ?? 0;
+#   const byRating = refine.sort === "rating";
+#   const order = compareVenues(refine.sort ?? "distance", stars);
+#   const open = venues.filter((v) => rank(v) < 3 && starsOk(v)).sort(order);
+#   const closed = venues.filter((v) => rank(v) === 3 && starsOk(v));
+#   const backup = planB.filter(starsOk).sort(order);
+#   const around = refine.miles
+#     ? `within ${refine.miles} mi of ${search.where}`
+#     : `in ${search.where}`;
+#   const anyRating = Object.values(ratings).some(Boolean);
+#   const today = isoDay(0);
+#   const next = upcoming(bookings.items, today);
+#   const openIssues = Object.values(stats?.discrepancies_open ?? {}).reduce(
+#     (a, b) => a + b,
+#     0,
+#   );
+#   const addToGoogle = (b: Booking) =>
+#     bookings
+#       .addToCalendar(b.id)
+#       .catch((e: Error) =>
+#         google.setNotice(
+#           `Couldn't add ${b.name} to Google Calendar: ${e.message}`,
+#         ),
+#       );
+# 
+#   const removeBooking = (b: Booking) =>
+#     bookings
+#       .remove(b.id)
+#       .then((calendarError) => calendarError && google.setNotice(calendarError))
+#       .catch((e: Error) =>
+#         google.setNotice(`Couldn't remove ${b.name}: ${e.message}`),
+#       );
+# 
+#   const card = (v: Venue) => {
+#     const w = wanted(lists.active, v.id, user?.id ?? 0);
+#     return (
+#       <VenueCard
+#         key={v.id}
+#         v={v}
+#         wanted={w}
+#         wantedBy={wantedLabel(w, lists.active?.members.length ?? 0)}
+#         onWant={(want) => lists.toggle(v.id, want)}
+#         rating={ratings[v.id]}
+#         date={search.date}
+#         time={search.time}
+#         party={search.party}
+#         selected={v.id === selectedId}
+#         onOpen={() => setSelectedId(v.id)}
+#         onBooked={(b) => {
+#           setTab("upcoming");
+#           bookings
+#             .add(b)
+#             .then(
+#               (saved) =>
+#                 saved.calendar_error &&
+#                 google.setNotice(
+#                   `Saved, but not on Google Calendar: ${saved.calendar_error}`,
+#                 ),
+#             )
+#             .catch((e: Error) =>
+#               google.setNotice(`Couldn't save ${b.name}: ${e.message}`),
+#             );
+#         }}
+#         onCredit={(status, url) =>
+#           api
+#             .recordClaim({
+#               venue_id: v.id,
+#               field: "resy_credit",
+#               value: { status },
+#               source_url: url,
+#             })
+#             .then(refresh)
+#         }
+#         onRemind={(opensAt, url) =>
+#           google.connected
+#             ? google
+#                 .addOpening(v.name, search.date, opensAt, url, v.id)
+#                 .then(() => "google" as const)
+#             : (releaseReminder(v.name, opensAt, search.date, url),
+#               Promise.resolve("file" as const))
+#         }
+#       />
+#     );
+#   };
+# 
+#   const changeMode = (m: Mode) => {
+#     setMode(m);
+#     setSelectedId(null);
+#     setError(null);
+#   };
+#   const modes = (
+#     <div className="modes" role="group" aria-label="How to search">
+#       <button
+#         aria-pressed={mode === "browse"}
+#         className={mode === "browse" ? "on" : ""}
+#         onClick={() => changeMode("browse")}
+#       >
+#         Help me find a place
+#       </button>
+#       <button
+#         aria-pressed={mode === "place"}
+#         className={mode === "place" ? "on" : ""}
+#         onClick={() => changeMode("place")}
+#       >
+#         I know the restaurant
+#       </button>
+#     </div>
+#   );
+# 
+#   const byName = tab === "find" && mode === "place";
+#   const searchBar = (
+#     <form
+#       className={`searchbar ${searched || tab === "lists" ? "compact" : ""}`}
+#       onSubmit={(e) => {
+#         e.preventDefault();
+#         if (byName && !place) return; // typed, but nothing picked from the list
+#         setSearch({ ...search, ...bookable(search.date, search.time) }); // the page may have sat open
+#         setSearched(true);
+#       }}
+#     >
+#       {byName ? (
+#         <PlacePicker
+#           places={places}
+#           value={place}
+#           onPick={(p) => {
+#             setPlace(p);
+#             setSelectedId(null);
+#           }}
+#         />
+#       ) : (
+#         <label>
+#           <span>Where</span>
+#           <select
+#             value={search.where}
+#             onChange={(e) => setSearch({ ...search, where: e.target.value })}
+#           >
+#             {options?.cities.map((c) => <option key={c}>{c}</option>)}
+#           </select>
+#         </label>
+#       )}
+#       <label>
+#         <span>Date</span>
+#         <input
+#           type="date"
+#           value={search.date}
+#           min={firstDay()}
+#           required
+#           onChange={(e) =>
+#             e.target.value &&
+#             setSearch({ ...search, ...bookable(e.target.value, search.time) })
+#           }
+#         />
+#       </label>
+#       <label>
+#         <span>Time</span>
+#         <select
+#           value={search.time}
+#           onChange={(e) => setSearch({ ...search, time: e.target.value })}
+#         >
+#           {timesFor(search.date).map((t) => (
+#             <option key={t} value={t}>
+#               {clock(t)}
+#             </option>
+#           ))}
+#         </select>
+#       </label>
+#       <label>
+#         <span>Party</span>
+#         <select
+#           value={search.party}
+#           onChange={(e) =>
+#             setSearch({ ...search, party: Number(e.target.value) })
+#           }
+#         >
+#           {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
+#             <option key={n} value={n}>
+#               {n} {n === 1 ? "person" : "people"}
+#             </option>
+#           ))}
+#         </select>
+#       </label>
+#       {!searched && tab === "find" && (
+#         <button className="primary" type="submit" disabled={byName && !place}>
+#           {byName ? "Check this place" : "Find a table"}
+#         </button>
+#       )}
+#     </form>
+#   );
+# 
+#   return (
+#     <div className="app">
+#       <header className="topbar">
+#         <h1>
+#           Table for Two <span>Resy, SF to San Jose</span>
+#         </h1>
+#         <nav>
+#           <button
+#             className={tab === "find" ? "active" : ""}
+#             onClick={() => setTab("find")}
+#           >
+#             Find a table
+#           </button>
+#           <button
+#             className={tab === "lists" ? "active" : ""}
+#             onClick={() => setTab("lists")}
+#           >
+#             Lists
+#           </button>
+#           <button
+#             className={tab === "upcoming" ? "active" : ""}
+#             onClick={() => setTab("upcoming")}
+#           >
+#             Upcoming{" "}
+#             {next.length > 0 && <span className="count ok">{next.length}</span>}
+#           </button>
+#           <button
+#             className={tab === "calendar" ? "active" : ""}
+#             onClick={() => setTab("calendar")}
+#           >
+#             Calendar
+#           </button>
+#           {isAdmin && (
+#             <button
+#               className={tab === "approvals" ? "active" : ""}
+#               onClick={() => setTab("approvals")}
+#             >
+#               Approvals{" "}
+#               {toApprove.length + openIssues > 0 && (
+#                 <span className="count">{toApprove.length + openIssues}</span>
+#               )}
+#             </button>
+#           )}
+#         </nav>
+#         <div className="who muted small">
+#           {user?.display_name || user?.email} ·{" "}
+#           <button className="link" onClick={logout}>
+#             Sign out
+#           </button>
+#         </div>
+#         <JoinInvite lists={lists} onJoined={() => setTab("lists")} />
+#         {/* In the header so it shows on every tab: Google's sign-in returns you to Find a table. */}
+#         {google.notice && (
+#           <p className="notice small" role="status">
+#             {google.notice}{" "}
+#             <button className="link" onClick={() => google.setNotice(null)}>
+#               Dismiss
+#             </button>
+#           </p>
+#         )}
+#       </header>
+# 
+#       {tab === "find" && !searched && (
+#         <main className="landing">
+#           <h2>Where are we eating?</h2>
+#           {modes}
+#           {searchBar}
+#         </main>
+#       )}
+# 
+#       {tab === "find" && searched && (
+#         <main className="explore">
+#           <aside className="sidebar">
+#             {modes}
+#             {searchBar}
+#             {mode === "place" ? (
+#               <>
+#                 {error && <p className="error">{error}</p>}
+#                 {!place && (
+#                   <p className="empty">
+#                     Type the restaurant's name and pick it from the list. This
+#                     looks across every city we cover.
+#                   </p>
+#                 )}
+#                 {named && (
+#                   <>
+#                     <ul className="results">{card(named)}</ul>
+#                     <p className="small">
+#                       Not working out?{" "}
+#                       <button
+#                         className="link"
+#                         onClick={() => {
+#                           if (options?.cities.includes(named.city))
+#                             setSearch({ ...search, where: named.city });
+#                           changeMode("browse");
+#                         }}
+#                       >
+#                         See places near {named.city}
+#                       </button>
+#                     </p>
+#                   </>
+#                 )}
+#                 {named && ratings[named.id] && (
+#                   <p className="muted small attribution">
+#                     Ratings from Google Maps
+#                   </p>
+#                 )}
+#               </>
+#             ) : (
+#               <>
+#                 <div className="refine">
+#                   <select
+#                     value={refine.cuisine ?? ""}
+#                     onChange={(e) =>
+#                       setRefine({ ...refine, cuisine: e.target.value || undefined })
+#                     }
+#                     aria-label="Cuisine"
+#                   >
+#                     <option value="">Any cuisine</option>
+#                     {options?.cuisines.map((c) => (
+#                       <option key={c.value} value={c.value}>
+#                         {c.value}
+#                       </option>
+#                     ))}
+#                   </select>
+#                   <select
+#                     value={refine.miles ?? 0}
+#                     onChange={(e) =>
+#                       setRefine({ ...refine, miles: Number(e.target.value) })
+#                     }
+#                     aria-label="Distance"
+#                   >
+#                     {[0, 2, 5, 10, 25].map((m) => (
+#                       <option key={m} value={m}>
+#                         {m === 0 ? `In ${search.where}` : `Within ${m} mi`}
+#                       </option>
+#                     ))}
+#                   </select>
+#                   {ratingsEnabled && (
+#                     <select
+#                       value={refine.stars ?? 0}
+#                       onChange={(e) =>
+#                         setRefine({
+#                           ...refine,
+#                           stars: Number(e.target.value) || undefined,
+#                         })
+#                       }
+#                       aria-label="Google rating"
+#                     >
+#                       <option value={0}>Any rating</option>
+#                       <option value={4}>4.0+ stars</option>
+#                       <option value={4.5}>4.5+ stars</option>
+#                     </select>
+#                   )}
+#                   <select
+#                     value={refine.sort ?? "distance"}
+#                     onChange={(e) =>
+#                       setRefine({
+#                         ...refine,
+#                         sort: e.target.value as Refine["sort"],
+#                       })
+#                     }
+#                     aria-label="Sort"
+#                   >
+#                     <option value="distance">Nearest first</option>
+#                     {ratingsEnabled && (
+#                       <option value="rating">Highest rated</option>
+#                     )}
+#                   </select>
+#                   <button
+#                     className={`ghost chip ${refine.credit ? "on" : ""}`}
+#                     onClick={() => setRefine({ ...refine, credit: !refine.credit })}
+#                     title="Only places marked as taking the Amex Resy credit"
+#                   >
+#                     Resy Credit
+#                   </button>
+#                   <button
+#                     className={`ghost chip ${refine.walkIns ? "on" : ""}`}
+#                     onClick={() =>
+#                       setRefine({ ...refine, walkIns: !refine.walkIns })
+#                     }
+#                   >
+#                     Walk-ins
+#                   </button>
+#                 </div>
+#                 {error && <p className="error">{error}</p>}
+#                 {open.length > 0 ? (
+#                   <p className="muted small">
+#                     {open.length} {open.length === 1 ? "place" : "places"} {around} ·{" "}
+#                     {shortDate(search.date)}, {clock(search.time)} · {search.party}{" "}
+#                     {search.party === 1 ? "person" : "people"} ·{" "}
+#                     {byRating
+#                       ? "highest Google rating first"
+#                       : `nearest to ${search.where} center first`}
+#                   </p>
+#                 ) : refine.credit && closed.length + backup.length === 0 ? (
+#                   <p className="empty">
+#                     No matches {around} are marked as taking the Resy Credit. Turn
+#                     this filter off, check a place on Resy, then answer{" "}
+#                     <b>Resy Credit?</b> on its card. It will show up here from then
+#                     on.
+#                   </p>
+#                 ) : (
+#                   <p className="empty">
+#                     Nothing {around} at {clock(search.time)} on{" "}
+#                     {shortDate(search.date)}
+#                     {backup.length > 0
+#                       ? ", but these are close."
+#                       : ". Try another time or a wider distance."}
+#                   </p>
+#                 )}
+#                 <ul className="results">{open.map(card)}</ul>
+#                 {closed.length > 0 && (
+#                   <details className="closed">
+#                     <summary>
+#                       {closed.length} closed on {shortDate(search.date)}
+#                     </summary>
+#                     <ul className="results">{closed.map(card)}</ul>
+#                   </details>
+#                 )}
+#                 {backup.length > 0 && (
+#                   <>
+#                     {open.length > 0 && <h3 className="planb">Also close by</h3>}
+#                     <ul className="results">{backup.map(card)}</ul>
+#                   </>
+#                 )}
+#                 {anyRating && (
+#                   <p className="muted small attribution">
+#                     Ratings from Google Maps
+#                   </p>
+#                 )}
+#               </>
+#             )}
+#             <div className="add-wrap">
+#               <AddVenue onSuggested={loadApprovals} />
+#             </div>
+#           </aside>
+#           <section className="map-wrap">
+#             <MapView
+#               venues={
+#                 mode === "place"
+#                   ? named
+#                     ? [named]
+#                     : []
+#                   : [...open, ...closed, ...backup]
+#               }
+#               region={scope?.regions[0] ?? null}
+#               selectedId={selectedId}
+#               onSelect={setSelectedId}
+#             />
+#           </section>
+#           {selectedId && (
+#             <VenueDetail
+#               venueId={selectedId}
+#               isAdmin={isAdmin}
+#               onClose={() => setSelectedId(null)}
+#               onChanged={refresh}
+#             />
+#           )}
+#         </main>
+#       )}
+# 
+#       {tab === "lists" && (
+#         <main className="explore">
+#           <aside className="sidebar">
+#             <ListHeader lists={lists} me={user?.id ?? 0} />
+#             {searchBar}
+#             {error && <p className="error">{error}</p>}
+#             {!picked && (
+#               <p className="empty">
+#                 Nothing here yet. Tap <b>♡ Want to try</b> on a restaurant in
+#                 Find a table and it shows up here, for everyone on the list.
+#               </p>
+#             )}
+#             <ul className="results">{onList.map(card)}</ul>
+#             {onList.some((v) => ratings[v.id]) && (
+#               <p className="muted small attribution">
+#                 Ratings from Google Maps
+#               </p>
+#             )}
+#           </aside>
+#           <section className="map-wrap">
+#             <MapView
+#               venues={onList}
+#               region={scope?.regions[0] ?? null}
+#               selectedId={selectedId}
+#               onSelect={setSelectedId}
+#             />
+#           </section>
+#           {selectedId && (
+#             <VenueDetail
+#               venueId={selectedId}
+#               isAdmin={isAdmin}
+#               onClose={() => setSelectedId(null)}
+#               onChanged={refresh}
+#             />
+#           )}
+#         </main>
+#       )}
+# 
+#       {tab === "upcoming" && (
+#         <main className="upcoming">
+#           <div className="upcoming-head">
+#             <h2>Upcoming</h2>
+#             <div className="gcal muted small">
+#               {google.status?.connected ? (
+#                 <>
+#                   Google Calendar: connected
+#                   {google.status.email ? ` as ${google.status.email}` : ""} ·{" "}
+#                   <button className="link" onClick={google.disconnect}>
+#                     Disconnect
+#                   </button>
+#                 </>
+#               ) : google.status?.configured ? (
+#                 <button className="ghost" onClick={google.connect}>
+#                   Connect Google Calendar
+#                 </button>
+#               ) : google.status ? (
+#                 <>
+#                   Google Calendar isn't set up on the server yet (see README).
+#                 </>
+#               ) : null}
+#             </div>
+#           </div>
+#           {bookings.error && <p className="error">{bookings.error}</p>}
+#           {next.length === 0 && (
+#             <p className="muted">
+#               Nothing yet. After you book on Resy, tap <b>I booked it</b> on the
+#               restaurant to keep it here.
+#             </p>
+#           )}
+#           <ul className="results">
+#             {next.map((b) => (
+#               <li key={b.id} className="card">
+#                 <div className="card-head">
+#                   <span className="name">{b.name}</span>
+#                   <span className="muted small">
+#                     {shortDate(b.date)} · {clock(b.time)} · {b.party}{" "}
+#                     {b.party === 1 ? "person" : "people"} · {b.city}
+#                   </span>
+#                 </div>
+#                 <div className="actions">
+#                   {b.google_event_id ? (
+#                     <a
+#                       className="ghost"
+#                       href={b.google_link ?? undefined}
+#                       target="_blank"
+#                       rel="noreferrer"
+#                     >
+#                       ✓ In Google Calendar
+#                     </a>
+#                   ) : google.connected ? (
+#                     <button className="primary" onClick={() => addToGoogle(b)}>
+#                       Add to Google Calendar
+#                     </button>
+#                   ) : (
+#                     <button
+#                       className="primary"
+#                       onClick={() => bookingCalendar(b)}
+#                     >
+#                       Add to calendar
+#                     </button>
+#                   )}
+#                   {b.resy_url && (
+#                     <a
+#                       className="ghost"
+#                       href={b.resy_url}
+#                       target="_blank"
+#                       rel="noreferrer"
+#                     >
+#                       Modify or cancel on Resy
+#                     </a>
+#                   )}
+#                   <button className="link" onClick={() => removeBooking(b)}>
+#                     Remove
+#                   </button>
+#                 </div>
+#               </li>
+#             ))}
+#           </ul>
+#         </main>
+#       )}
+# 
+#       {tab === "calendar" && (
+#         <main className="calendar">
+#           <CalendarView google={google} bookings={bookings.items} />
+#         </main>
+#       )}
+# 
+#       {/* Admins only: the tab isn't rendered for anyone else, and the API refuses them too. */}
+#       {tab === "approvals" && isAdmin && (
+#         <main className="review">
+#           <section className="queue approvals">
+#             <Approvals
+#               items={toApprove}
+#               onDecided={() => {
+#                 loadApprovals();
+#                 refresh();
+#               }}
+#             />
+#           </section>
+#           <ReviewQueue
+#             onChanged={refresh}
+#             onOpenVenue={(id) => {
+#               setSelectedId(id);
+#               setSearched(true);
+#               setTab("find");
+#             }}
+#           />
+#         </main>
+#       )}
+# 
+#       <footer>
+#         Map © OpenStreetMap contributors · Not affiliated with Resy or American
+#         Express. Availability and booking happen on Resy; this app never reads
+#         Resy.
+#       </footer>
+#     </div>
+#   );
+# }
+
+===== reference copy: web/src/VenueCard.tsx =====
+# import { useState } from 'react'
+# import type { Venue } from './api'
+# import type { BookingIn } from './api'
+# import type { Rating } from './ratings'
+# import type { Wanted } from './lists'
+# import { TIMES, clock, shortDate, when } from './time'
+# 
+# interface Props {
+#   v: Venue
+#   rating?: Rating | null
+#   date: string
+#   time: string
+#   party: number
+#   selected: boolean
+#   wanted: Wanted
+#   /** "Claire wants this", "You both want this" */
+#   wantedBy: string | null
+#   onWant: (want: boolean) => Promise<void>
+#   onOpen: () => void
+#   onBooked: (b: BookingIn) => void
+#   /** Save a reminder for when the date opens: on Google Calendar if connected, else a .ics file. */
+#   onRemind: (opensAt: string, url: string | null) => Promise<'google' | 'file'>
+#   /** Record what Resy says about the Amex credit; `url` is the page it was seen on. */
+#   onCredit: (status: 'eligible' | 'not_eligible', url: string) => Promise<void>
+# }
+# 
+# /**
+#  * A result card. The action is the point: either go pick a time on Resy for your date, or, if
+#  * your date isn't released yet, save a reminder for the minute it opens. We never show time
+#  * slots: those live only in Resy, and a made-up slot is worse than none.
+#  */
+# export default function VenueCard({ v, rating, date, time, party, selected, wanted, wantedBy, onWant, onOpen, onBooked, onRemind, onCredit }: Props) {
+#   const [logging, setLogging] = useState(false)
+#   const [reminded, setReminded] = useState<string | null>(null) // the date a reminder was saved for
+#   const [remindError, setRemindError] = useState<string | null>(null)
+#   const [at, setAt] = useState(time)
+#   const f = v.for_date
+#   const url = f?.book_url ?? null
+#   const cuisine = v.fields.cuisine?.value.groups as string[] | undefined
+#   const notYet = f?.bookable_now === false && f.opens_at
+# 
+#   return (
+#     <li className={`card ${selected ? 'selected' : ''}`}>
+#       <button className="card-head" onClick={onOpen}>
+#         <span className="name">{v.name}</span>
+#         <span className="muted small">
+#           {[cuisine?.join(', '), v.city, v.distance_miles !== null && `${v.distance_miles} mi`]
+#             .filter(Boolean)
+#             .join(' · ')}
+#         </span>
+#       </button>
+#       <WantMark name={v.name} wanted={wanted} wantedBy={wantedBy} onWant={onWant} />
+#       <CreditMark v={v} onCredit={onCredit} />
+#       {rating && (
+#         <a className="stars small" href={rating.url ?? undefined} target="_blank" rel="noreferrer">
+#           ★ {rating.stars.toFixed(1)} <span className="muted">({rating.count.toLocaleString()} on Google)</span>
+#         </a>
+#       )}
+# 
+#       {f?.hours_note && (
+#         <p className={`status ${f.open_state === 'closed' || f.open_at_time === false ? 'bad' : f.open_state === 'unknown' ? 'wait' : 'muted'}`}>
+#           {f.open_at_time === false && f.open_state === 'open'
+#             ? `Not open at ${clock(time)} · ${f.hours}`
+#             : f.hours_note}
+#         </p>
+#       )}
+#       {notYet ? (
+#         <p className="status wait">{shortDate(date)} opens {when(f.opens_at!)}</p>
+#       ) : f?.bookable_now ? (
+#         <p className="status ok">Resy has released {shortDate(date)}</p>
+#       ) : null}
+# 
+#       {logging ? (
+#         <div className="actions">
+#           <select value={at} onChange={(e) => setAt(e.target.value)} aria-label="Booked time">
+#             {TIMES.map((t) => (
+#               <option key={t} value={t}>
+#                 {clock(t)}
+#               </option>
+#             ))}
+#           </select>
+#           <button
+#             className="primary"
+#             onClick={() => {
+#               onBooked({ venue_id: v.id, name: v.name, city: v.city, date, time: at, party, resy_url: url })
+#               setLogging(false)
+#             }}
+#           >
+#             Save to Upcoming
+#           </button>
+#           <button className="link" onClick={() => setLogging(false)}>
+#             Cancel
+#           </button>
+#         </div>
+#       ) : (
+#         <div className="actions">
+#           {notYet ? (
+#             reminded === date ? (
+#               <span className="status ok">Reminder on your calendar</span>
+#             ) : (
+#               <button
+#                 className="primary"
+#                 onClick={() =>
+#                   onRemind(f.opens_at!, url).then(
+#                     (where) => {
+#                       setRemindError(null)
+#                       if (where === 'google') setReminded(date)
+#                     },
+#                     (e: Error) => setRemindError(`Couldn't add the reminder: ${e.message}`),
+#                   )
+#                 }
+#               >
+#                 Remind me when it opens
+#               </button>
+#             )
+#           ) : (
+#             url &&
+#             (url.includes('resy.com/cities/') ? (
+#               <a
+#                 className="primary"
+#                 href={url}
+#                 target="_blank"
+#                 rel="noreferrer"
+#                 title={`Opens Resy on ${shortDate(date)} at ${clock(time)}, party of ${party}. This app can't see Resy's availability.`}
+#               >
+#                 Check times on Resy
+#               </a>
+#             ) : (
+#               <a className="primary" href={url} target="_blank" rel="noreferrer" title="Their Resy booking is on their own site">
+#                 Book on their website
+#               </a>
+#             ))
+#           )}
+#           <button className="link" onClick={() => setLogging(true)}>
+#             I booked it
+#           </button>
+#           {remindError && <p className="error small">{remindError}</p>}
+#         </div>
+#       )}
+#     </li>
+#   )
+# }
+# 
+# /**
+#  * Whether the Amex Resy credit works here. Only a person can say (we never read Resy), so an
+#  * unmarked place asks, and a marked one can be changed: eligibility comes and goes.
+#  */
+# function CreditMark({ v, onCredit }: Pick<Props, 'v' | 'onCredit'>) {
+#   const [editing, setEditing] = useState(false)
+#   const [busy, setBusy] = useState(false)
+#   const [error, setError] = useState<string | null>(null)
+#   const field = v.fields.resy_credit
+#   const status = field?.value.status
+#   const known = status === 'eligible' || status === 'not_eligible'
+#   const page = (v.fields.booking_url?.value.url as string | undefined) ?? v.website
+# 
+#   const save = (s: 'eligible' | 'not_eligible') => {
+#     if (!page) return
+#     setBusy(true)
+#     setError(null)
+#     onCredit(s, page)
+#       .then(() => setEditing(false))
+#       .catch((e: Error) => setError(`Couldn't save: ${e.message}`))
+#       .finally(() => setBusy(false))
+#   }
+# 
+#   if (known && !editing) {
+#     return (
+#       <div className="credit-mark small">
+#         {status === 'eligible' ? (
+#           <span className="pill credit">Resy Credit</span>
+#         ) : (
+#           <span className="muted">No Resy Credit</span>
+#         )}
+#         {field.status === 'stale' && <span className="status wait">Marked over 2 weeks ago, check again</span>}
+#         {page && (
+#           <button className="link" onClick={() => setEditing(true)} aria-label={`Change Resy Credit for ${v.name}`}>
+#             Change
+#           </button>
+#         )}
+#       </div>
+#     )
+#   }
+#   if (!page) return null
+#   return (
+#     <div className="credit-mark small" role="group" aria-label={`Does ${v.name} take the Resy Credit?`}>
+#       <span className="muted">Resy Credit?</span>
+#       <button className="link" disabled={busy} onClick={() => save('eligible')}>
+#         Yes
+#       </button>
+#       <button className="link" disabled={busy} onClick={() => save('not_eligible')}>
+#         No
+#       </button>
+#       {editing && (
+#         <button className="link" disabled={busy} onClick={() => setEditing(false)}>
+#           Cancel
+#         </button>
+#       )}
+#       {error && <span className="error">{error}</span>}
+#     </div>
+#   )
+# }
+# 
+# /** Your heart on the shared list, and who else picked it. */
+# function WantMark({ name, wanted, wantedBy, onWant }: { name: string } & Pick<Props, 'wanted' | 'wantedBy' | 'onWant'>) {
+#   const [busy, setBusy] = useState(false)
+#   const [error, setError] = useState<string | null>(null)
+#   return (
+#     <div className="want small">
+#       <button
+#         className={`link heart ${wanted.mine ? 'on' : ''}`}
+#         aria-pressed={wanted.mine}
+#         aria-label={`Want to try ${name}`}
+#         disabled={busy}
+#         onClick={() => {
+#           setBusy(true)
+#           setError(null)
+#           onWant(!wanted.mine)
+#             .catch((e: Error) => setError(`Couldn't save: ${e.message}`))
+#             .finally(() => setBusy(false))
+#         }}
+#       >
+#         {wanted.mine ? '♥' : '♡'} Want to try
+#       </button>
+#       {wantedBy && <span className={wanted.everyone ? 'pill both' : 'muted'}>{wantedBy}</span>}
+#       {error && <span className="error">{error}</span>}
+#     </div>
+#   )
+# }
+
+===== reference copy: web/src/api.ts =====
+# // Thin typed client for the FastAPI backend (proxied by Vite, see vite.config.ts).
+# 
+# export type Status =
+#   | "verified"
+#   | "single_source"
+#   | "conflict"
+#   | "stale"
+#   | "unverifiable";
+# 
+# export interface Resolved {
+#   value: Record<string, unknown>;
+#   status: Status;
+#   claim_id: number;
+#   resolved_at: string;
+# }
+# 
+# export interface Venue {
+#   id: string;
+#   name: string;
+#   city: string;
+#   country: string | null;
+#   time_zone: string | null;
+#   website: string | null;
+#   lat: number | null;
+#   lng: number | null;
+#   geocode_source: string | null;
+#   fields: Record<string, Resolved>;
+#   open_discrepancies: number;
+#   booking_window: BookingWindow | null;
+#   distance_miles: number | null;
+#   for_date: ForDate | null;
+# }
+# 
+# /** Enough of a restaurant to find it by name. */
+# export type PlaceName = Pick<Venue, 'id' | 'name' | 'city'>
+# 
+# /** Whether the chosen dining date can be booked yet, plus a pre-filled Resy link. */
+# export interface ForDate {
+#   date: string;
+#   opens_at: string | null;
+#   bookable_now: boolean | null;
+#   book_url: string | null;
+#   open_state: "open" | "closed" | "unknown";
+#   open_at_time: boolean | null;
+#   hours: string | null;
+#   hours_note: string | null;
+# }
+# 
+# /** What can be booked right now, computed server-side in the venue's time zone. */
+# export interface BookingWindow {
+#   bookable_through: string; // YYYY-MM-DD, inclusive
+#   next_release_at: string | null; // ISO with offset
+#   next_release_through: string | null;
+#   time_known: boolean;
+#   rule_status: string;
+# }
+# 
+# export interface Claim {
+#   id: number;
+#   field: string;
+#   value: Record<string, unknown>;
+#   method: string;
+#   confidence: number;
+#   observed_at: string;
+#   actor: string;
+#   evidence: string | null;
+#   meta: Record<string, unknown>;
+#   superseded_by: number | null;
+#   source_kind: string;
+#   source_url: string;
+#   source_license: string | null;
+# }
+# 
+# export interface Discrepancy {
+#   id: number;
+#   venue_id: string;
+#   venue_name: string;
+#   city: string;
+#   field: string;
+#   kind: string;
+#   detail: string;
+#   claim_ids: number[];
+#   status: "open" | "fixed" | "acknowledged" | "dismissed";
+#   created_at: string;
+# }
+# 
+# export interface Stats {
+#   venues: { total: number; geocoded: number };
+#   providers: Record<string, number>;
+#   resolved_status: Record<string, Record<string, number>>;
+#   discrepancies_open: Record<string, number>;
+#   discrepancies_resolved: number;
+# }
+# 
+# export interface Region {
+#   key: string;
+#   label: string;
+#   bbox: [number, number, number, number]; // minLng, minLat, maxLng, maxLat
+# }
+# 
+# export interface Scope {
+#   restricted: boolean;
+#   regions: Region[];
+# }
+# 
+# export interface VenueFilters {
+#   q?: string;
+#   region?: string;
+#   city?: string;
+#   provider?: string;
+#   status?: string;
+#   resy_credit?: string;
+#   has_discrepancies?: boolean;
+#   near?: string;
+#   at?: string;
+#   miles?: number;
+#   cuisine?: string;
+#   party?: number;
+#   walk_ins?: boolean;
+#   date?: string;
+#   seats?: number;
+#   time?: string;
+# }
+# 
+# export interface Filters {
+#   cities: string[];
+#   cuisines: { value: string; count: number }[];
+# }
+# 
+# export class ApiError extends Error {
+#   status: number;
+#   constructor(status: number, message: string) {
+#     super(message);
+#     this.status = status;
+#   }
+# }
+# 
+# // --- Session (as in ~/travel-bot): a bearer token in localStorage, sent with every request ---
+# 
+# const TOKEN_KEY = "tablefortwo.token";
+# export const getToken = () => localStorage.getItem(TOKEN_KEY);
+# export const setToken = (t: string) => localStorage.setItem(TOKEN_KEY, t);
+# export const clearToken = () => localStorage.removeItem(TOKEN_KEY);
+# 
+# const expiredListeners = new Set<() => void>();
+# /** Called when the server turns the session away (expired token): back to the sign-in page. */
+# export function onSessionExpired(fn: () => void): () => void {
+#   expiredListeners.add(fn);
+#   return () => expiredListeners.delete(fn);
+# }
+# 
+# async function request<T>(path: string, init?: RequestInit): Promise<T> {
+#   const token = getToken();
+#   const res = await fetch(path, {
+#     ...init,
+#     headers: {
+#       "content-type": "application/json",
+#       ...(token ? { authorization: `Bearer ${token}` } : {}),
+#       ...init?.headers,
+#     },
+#   });
+#   if (res.status === 401 && token && !path.startsWith("/v1/auth/login")) {
+#     clearToken();
+#     expiredListeners.forEach((fn) => fn());
+#     throw new ApiError(401, "Your session expired. Sign in again.");
+#   }
+#   if (!res.ok) {
+#     let message = res.statusText;
+#     try {
+#       const body = await res.json();
+#       message =
+#         typeof body.detail === "string"
+#           ? body.detail
+#           : JSON.stringify(body.detail);
+#     } catch {
+#       /* not JSON */
+#     }
+#     throw new ApiError(res.status, message);
+#   }
+#   if (res.status === 204) return undefined as T;
+#   return res.json() as Promise<T>;
+# }
+# 
+# function qs(
+#   params: Record<string, string | number | boolean | undefined>,
+# ): string {
+#   const sp = new URLSearchParams();
+#   for (const [k, v] of Object.entries(params)) {
+#     if (v !== undefined && v !== "") sp.set(k, String(v));
+#   }
+#   return sp.toString();
+# }
+# 
+# export const api = {
+#   venues: (f: VenueFilters) =>
+#     request<{ items: Venue[]; total: number }>(
+#       `/v1/venues?${qs({ ...f, limit: 200 })}`,
+#     ),
+#   venue: (id: string, p: { date?: string; time?: string; seats?: number } = {}) =>
+#     request<Venue>(`/v1/venues/${id}?${qs(p)}`),
+#   venueNames: () => request<PlaceName[]>('/v1/venue-names'),
+#   claims: (id: string) => request<Claim[]>(`/v1/venues/${id}/claims`),
+#   discrepancies: (p: { kind?: string; venue_id?: string; status?: string }) =>
+#     request<{ items: Discrepancy[]; total: number }>(
+#       `/v1/verification/discrepancies?${qs({ ...p, limit: 500 })}`,
+#     ),
+#   stats: () => request<Stats>("/v1/stats"),
+#   regions: () => request<Scope>("/v1/regions"),
+#   filters: () => request<Filters>("/v1/filters"),
+#   /** Signed in: anyone may report Resy credit; other fields need an admin. Credited to the account. */
+#   recordClaim: (body: {
+#     venue_id: string;
+#     field: string;
+#     value: Record<string, unknown>;
+#     source_url: string;
+#     note?: string;
+#   }) =>
+#     request<{ claim_id: number | null }>("/v1/claims", {
+#       method: "POST",
+#       body: JSON.stringify(body),
+#     }),
+#   // Suggested restaurants: anyone suggests, an admin decides
+#   suggestVenue: (body: { name: string; resy_url: string; address: string }) =>
+#     request<Submission>("/v1/submissions", {
+#       method: "POST",
+#       body: JSON.stringify(body),
+#     }),
+#   mySubmissions: () => request<Submission[]>("/v1/submissions"),
+#   submissionQueue: () => request<Submission[]>("/v1/submissions/queue"),
+#   approveSubmission: (id: number) =>
+#     request<Submission & { city: string; geocoded: boolean }>(
+#       `/v1/submissions/${id}/approve`,
+#       { method: "POST" },
+#     ),
+#   rejectSubmission: (id: number, note: string) =>
+#     request<Submission>(`/v1/submissions/${id}/reject`, {
+#       method: "POST",
+#       body: JSON.stringify({ note }),
+#     }),
+#   /** Admin only. */
+#   resolve: (id: number, action: "dismiss" | "acknowledge") =>
+#     request<Discrepancy>(`/v1/verification/discrepancies/${id}/resolve`, {
+#       method: "POST",
+#       body: JSON.stringify({ action }),
+#     }),
+#   // Accounts
+#   register: (email: string, password: string, display_name: string) =>
+#     request<AuthResponse>("/v1/auth/register", {
+#       method: "POST",
+#       body: JSON.stringify({ email, password, display_name }),
+#     }),
+#   login: (email: string, password: string) =>
+#     request<AuthResponse>("/v1/auth/login", {
+#       method: "POST",
+#       body: JSON.stringify({ email, password }),
+#     }),
+#   me: () => request<User>("/v1/auth/me"),
+#   // Bookings (yours only)
+#   bookings: () => request<Booking[]>("/v1/bookings"),
+#   saveBooking: (b: BookingIn) =>
+#     request<Booking>("/v1/bookings", {
+#       method: "POST",
+#       body: JSON.stringify(b),
+#     }),
+#   bookingToCalendar: (id: string) =>
+#     request<Booking>(`/v1/bookings/${id}/calendar`, { method: "POST" }),
+#   deleteBooking: (id: string) =>
+#     request<{ status: string; calendar_error: string | null }>(
+#       `/v1/bookings/${id}`,
+#       { method: "DELETE" },
+#     ),
+#   // Shared lists
+#   lists: () => request<SharedList[]>("/v1/lists"),
+#   createList: (name: string) =>
+#     request<SharedList>("/v1/lists", {
+#       method: "POST",
+#       body: JSON.stringify({ name }),
+#     }),
+#   deleteList: (id: string) =>
+#     request<void>(`/v1/lists/${id}`, { method: "DELETE" }),
+#   removeMember: (id: string, userId: number) =>
+#     request<void>(`/v1/lists/${id}/members/${userId}`, { method: "DELETE" }),
+#   inviteToList: (id: string) =>
+#     request<{ token: string; expires_at: string }>(`/v1/lists/${id}/invite`, {
+#       method: "POST",
+#     }),
+#   previewInvite: (token: string) =>
+#     request<{ list_name: string; invited_by: string }>(
+#       `/v1/lists/invites/${encodeURIComponent(token)}`,
+#     ),
+#   acceptInvite: (token: string) =>
+#     request<SharedList>(`/v1/lists/invites/${encodeURIComponent(token)}`, {
+#       method: "POST",
+#     }),
+#   pick: (id: string, venueId: string) =>
+#     request<SharedList>(`/v1/lists/${id}/picks/${venueId}`, { method: "PUT" }),
+#   unpick: (id: string, venueId: string) =>
+#     request<SharedList>(`/v1/lists/${id}/picks/${venueId}`, {
+#       method: "DELETE",
+#     }),
+#   listVenues: (
+#     id: string,
+#     p: { date: string; time: string; seats: number; near: string },
+#   ) => request<Venue[]>(`/v1/lists/${id}/venues?${qs(p)}`),
+#   // Your Google Calendar
+#   googleStatus: () => request<GoogleStatus>("/v1/google/status"),
+#   googleAuthUrl: () => request<{ auth_url: string }>("/v1/google/auth-url"),
+#   googleDisconnect: () =>
+#     request<GoogleStatus>("/v1/google/disconnect", { method: "POST" }),
+#   addOpening: (body: OpeningIn) =>
+#     request<CalendarEventOut>("/v1/calendar/openings", {
+#       method: "POST",
+#       body: JSON.stringify(body),
+#     }),
+#   calendarEvents: (start: string, end: string) =>
+#     request<CalendarItem[]>(`/v1/calendar/events?${qs({ start, end })}`),
+# };
+# 
+# export interface GoogleStatus {
+#   configured: boolean;
+#   connected: boolean;
+#   email: string | null;
+# }
+# 
+# export interface OpeningIn {
+#   key: string;
+#   name: string;
+#   date: string;
+#   opens_at: string;
+#   resy_url: string | null;
+# }
+# 
+# export interface User {
+#   id: number;
+#   email: string;
+#   display_name: string;
+#   google_calendar_connected: boolean;
+#   is_admin: boolean;
+# }
+# 
+# /** A restaurant someone suggested; it's listed only once an admin approves it. */
+# export interface Submission {
+#   id: number;
+#   name: string;
+#   resy_url: string;
+#   address: string;
+#   website: string | null;
+#   status: "open" | "approved" | "rejected";
+#   note: string | null;
+#   submitted_by: string;
+#   created_at: string;
+#   venue_id: string | null;
+# }
+# 
+# /** Places a few people want to try, and who picked which. */
+# export interface SharedList {
+#   id: string;
+#   name: string;
+#   owner_id: number;
+#   members: { id: number; name: string }[];
+#   picks: { venue_id: string; user_ids: number[] }[];
+# }
+# 
+# export interface AuthResponse {
+#   token: string;
+#   user: User;
+# }
+# 
+# /** A table booked on Resy, saved to your account. */
+# export interface Booking {
+#   id: string;
+#   venue_id: string | null;
+#   name: string;
+#   city: string;
+#   date: string; // YYYY-MM-DD
+#   time: string; // HH:MM, 24h, Pacific
+#   party: number;
+#   resy_url: string | null;
+#   google_event_id: string | null;
+#   google_link: string | null;
+#   calendar_error?: string | null;
+# }
+# 
+# export interface BookingIn {
+#   id?: string;
+#   venue_id: string | null;
+#   name: string;
+#   city: string;
+#   date: string;
+#   time: string;
+#   party: number;
+#   resy_url: string | null;
+# }
+# 
+# export interface CalendarEventOut {
+#   id: string;
+#   html_link: string | null;
+#   created: boolean;
+# }
+# 
+# /** An event on the connected Google Calendar, as the API simplifies it. */
+# export interface CalendarItem {
+#   id: string;
+#   summary: string;
+#   start: string; // RFC 3339, or YYYY-MM-DD when all_day
+#   end: string; // exclusive
+#   all_day: boolean;
+#   location: string | null;
+#   html_link: string | null;
+#   kind: "dinner" | "opening" | string | null; // set when Table for Two made it
+#   busy: boolean;
+# }
+
+===== reference copy: web/src/index.css =====
+# :root {
+#   --bg: #f6f5f2;
+#   --panel: #ffffff;
+#   --raised: #ffffff;
+#   --ink: #1d1f24;
+#   --muted: #6b707a;
+#   --line: #dedbd4;
+#   --accent: #1d1f24;
+#   --on-accent: #ffffff;
+#   --link: #2f5bd3;
+#   --red: #d0402f;
+#   color-scheme: light;
+#   font-family: Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+#   font-size: 14px;
+#   color: var(--ink);
+#   background: var(--bg);
+# }
+# 
+# * { box-sizing: border-box; }
+# body { margin: 0; }
+# a { color: var(--link); }
+# h1, h2, h3 { margin: 0; }
+# h2 { font-size: 20px; }
+# h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin-bottom: 8px; }
+# 
+# button, input, select { font: inherit; color: inherit; }
+# input, select {
+#   border: 1px solid var(--line);
+#   border-radius: 6px;
+#   padding: 6px 8px;
+#   background: var(--raised);
+# }
+# button {
+#   border: 1px solid var(--accent);
+#   background: var(--accent);
+#   color: var(--on-accent);
+#   border-radius: 6px;
+#   padding: 6px 12px;
+#   cursor: pointer;
+# }
+# button:disabled { opacity: 0.6; cursor: default; }
+# button.ghost { background: transparent; color: var(--ink); border-color: var(--line); }
+# button.ghost:hover { border-color: var(--ink); }
+# button.link { background: none; border: none; color: var(--link); padding: 0; text-align: left; }
+# 
+# .muted { color: var(--muted); }
+# .small { font-size: 12px; }
+# .error { color: var(--red); }
+# 
+# .app { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; }
+# 
+# .topbar {
+#   display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px;
+#   padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line);
+# }
+# .topbar h1 { font-size: 16px; white-space: nowrap; }
+# .topbar h1 span { font-weight: 400; color: var(--muted); margin-left: 6px; }
+# .topbar nav { display: flex; gap: 4px; }
+# .topbar nav button { white-space: nowrap; background: transparent; color: var(--ink); border-color: transparent; }
+# .topbar nav button.active { background: var(--bg); border-color: var(--line); }
+# .count { background: var(--red); color: #fff; border-radius: 10px; padding: 0 6px; font-size: 11px; margin-left: 4px; }
+# .stats { display: flex; gap: 14px; color: var(--muted); margin-left: auto; white-space: nowrap; }
+# .stats b { color: var(--ink); }
+# 
+# .explore { display: flex; min-height: 0; }
+# .sidebar {
+#   width: 340px; flex-shrink: 0; display: flex; flex-direction: column; gap: 8px;
+#   padding: 12px; background: var(--panel); border-right: 1px solid var(--line); min-height: 0;
+# }
+# .search { width: 100%; padding: 9px 12px; font-size: 15px; }
+# .segmented { display: flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+# .segmented button {
+#   flex: 1; background: transparent; color: var(--ink); border: none; border-radius: 0; padding: 6px 8px;
+# }
+# .segmented button + button { border-left: 1px solid var(--line); }
+# .segmented button.active { background: var(--accent); color: var(--on-accent); }
+# .filters { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+# .filters .check { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+# .results { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; }
+# .results li {
+#   display: flex; gap: 10px; padding: 9px 8px; border-radius: 6px; cursor: pointer;
+#   border-bottom: 1px solid var(--line);
+# }
+# .results li:hover { background: var(--bg); }
+# .results li.selected { background: var(--raised); box-shadow: inset 2px 0 0 var(--accent); }
+# .results .name { font-weight: 600; }
+# .dot { width: 10px; height: 10px; border-radius: 50%; margin-top: 5px; flex-shrink: 0; }
+# .warn { background: var(--red); color: #fff; border-radius: 10px; padding: 0 6px; font-size: 11px; margin-left: 6px; }
+# 
+# .map-wrap { flex: 1; position: relative; min-width: 0; }
+# .map { position: absolute; inset: 0; background: #eef0f2; }
+# 
+# /* MapLibre popups and controls, dark */
+# .maplibregl-popup-content {
+#   background: var(--panel); color: var(--ink); border: 1px solid var(--line);
+#   border-radius: 6px; padding: 6px 10px; font-size: 12px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
+# }
+# .maplibregl-popup-content div { color: var(--muted); }
+# .maplibregl-popup-anchor-bottom .maplibregl-popup-tip { border-top-color: var(--panel); }
+# .maplibregl-popup-anchor-top .maplibregl-popup-tip { border-bottom-color: var(--panel); }
+# .maplibregl-ctrl-group { background: var(--panel); border: 1px solid var(--line); box-shadow: none !important; }
+# .maplibregl-ctrl-group button { border-color: var(--line) !important; }
+# .maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter: invert(1); }
+# .maplibregl-ctrl-attrib { background: rgba(255, 255, 255, 0.85) !important; color: var(--muted); }
+# .maplibregl-ctrl-attrib a { color: var(--muted); }
+# .maplibregl-ctrl-attrib-button { filter: invert(1); }
+# .legend {
+#   position: absolute; bottom: 24px; left: 12px; right: 12px; width: fit-content; z-index: 500;
+#   display: flex; flex-wrap: wrap; gap: 4px 10px; white-space: nowrap;
+#   background: rgba(255, 255, 255, 0.92); padding: 6px 10px; border-radius: 6px; font-size: 12px;
+#   border: 1px solid var(--line); backdrop-filter: blur(6px);
+# }
+# .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; }
+# 
+# .detail {
+#   width: 440px; flex-shrink: 0; overflow-y: auto; padding: 16px;
+#   background: var(--panel); border-left: 1px solid var(--line);
+#   display: flex; flex-direction: column; gap: 20px;
+# }
+# .detail header { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+# .detail header p { margin: 4px 0; }
+# .fields { margin: 0; display: flex; flex-direction: column; gap: 8px; }
+# .fields > div { display: grid; grid-template-columns: 110px 1fr auto; gap: 8px; align-items: start; }
+# .fields dt { color: var(--muted); }
+# .fields dd { margin: 0; word-break: break-word; }
+# .badge { color: #ffffff; font-weight: 600; font-size: 11px; padding: 2px 7px; border-radius: 10px; white-space: nowrap; }
+# .note { color: var(--muted); font-size: 12px; font-style: italic; }
+# .section-head { display: flex; justify-content: space-between; align-items: center; }
+# .section-head h3 { margin: 0; }
+# 
+# .issues { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
+# .issues li { display: flex; gap: 8px; align-items: baseline; }
+# .kind {
+#   font-size: 11px; padding: 1px 7px; border-radius: 10px; white-space: nowrap;
+#   background: var(--raised); text-transform: capitalize;
+# }
+# .kind-conflict { background: rgba(229, 87, 74, 0.18); color: #b3261e; }
+# .kind-invalid { background: rgba(232, 155, 48, 0.18); color: #9a5b00; }
+# .kind-stale { background: rgba(230, 190, 40, 0.16); color: #7a6200; }
+# .kind-unverifiable { background: rgba(139, 144, 154, 0.18); color: #50555e; }
+# .kind-possible_duplicate { background: rgba(110, 150, 255, 0.18); color: #2f4fb0; }
+# .kind-noncanonical_url { background: rgba(70, 190, 120, 0.16); color: #1f7a45; }
+# 
+# .claims { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+# .claims li { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+# .claims li.winning { border-color: #9db3ea; background: rgba(110, 150, 255, 0.08); }
+# .claims li.superseded { opacity: 0.55; }
+# .claim-head { display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; }
+# .claim-meta { color: var(--muted); font-size: 12px; margin-top: 3px; }
+# .tag { font-size: 11px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 0 6px; }
+# blockquote { margin: 6px 0 0; padding-left: 8px; border-left: 3px solid var(--line); color: var(--muted); font-size: 12px; }
+# 
+# .record { display: flex; flex-direction: column; gap: 8px; }
+# .record .row { display: flex; gap: 8px; flex-wrap: wrap; }
+# .record label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
+# .record label input, .record label select { color: var(--ink); }
+# .record label.grow { flex: 1; }
+# .record input[type='number'] { width: 90px; }
+# .record button { align-self: flex-start; }
+# 
+# .review { overflow-y: auto; padding: 20px; }
+# .queue { max-width: 1100px; margin: 0 auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px; }
+# .queue-head { display: flex; align-items: center; gap: 16px; }
+# .queue-head label { display: flex; gap: 6px; align-items: center; }
+# table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+# th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 500; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+# td { padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+# .detail-cell { max-width: 460px; }
+# .actions { white-space: nowrap; display: flex; gap: 4px; }
+# 
+# footer { padding: 6px 16px; font-size: 11px; color: var(--muted); border-top: 1px solid var(--line); background: var(--panel); }
+# 
+# .window-now { font-size: 16px; font-weight: 600; margin: 0 0 4px; }
+# .window p { margin: 0 0 4px; }
+# .trust-tag { color: var(--red); }
+# .trust { font-size: 13px; margin: 6px 0 !important; }
+# 
+# /* Finder: four short steps, one decision each */
+# .step { padding: 10px 0 12px; border-bottom: 1px solid var(--line); display: grid; gap: 8px; }
+# .step h3 { margin: 0; text-transform: none; letter-spacing: 0; font-size: 13px; font-weight: 600; color: var(--ink); }
+# details.step summary { list-style: none; cursor: pointer; }
+# details.step summary::-webkit-details-marker { display: none; }
+# details.step summary h3::after { content: ' +'; color: var(--muted); font-weight: 400; }
+# details.step[open] summary h3::after { content: ' –'; }
+# .step select, .step input[type='date'] { width: 100%; }
+# .step .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+# .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+# .chip { padding: 4px 10px; border-radius: 999px; font-size: 12px; }
+# .chip.on { background: var(--ink); color: var(--on-accent); border-color: var(--ink); }
+# .chosen { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; }
+# .suggest { position: relative; }
+# .suggestions {
+#   position: absolute; z-index: 5; left: 0; right: 0; top: 100%; margin: 4px 0 0; padding: 4px 0;
+#   list-style: none; background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+#   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+# }
+# .suggestions li { padding: 8px 12px; cursor: pointer; }
+# .suggestions li:hover { background: var(--bg); }
+# .results .ok { color: #1f7a45; }
+# .results .wait { color: #9a5b00; }
+# a.book {
+#   display: inline-block; margin-left: 6px; padding: 2px 8px; border-radius: 999px;
+#   background: #d0402f; color: #fff; text-decoration: none; font-weight: 600; font-size: 11px;
+# }
+# .step label.check { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+# .results a.book { margin-left: 0; margin-top: 4px; }
+# .results .ok a.book, .results .wait a.book { margin-left: 6px; }
+# 
+# /* Landing: three questions, one button */
+# .landing { display: grid; place-content: center; gap: 18px; padding: 40px 20px; }
+# .landing h2 { margin: 0; font-size: 28px; text-align: center; }
+# .searchbar { display: grid; grid-template-columns: 1.4fr 1.2fr 1fr 1fr auto; gap: 10px; align-items: end;
+#   background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px;
+#   box-shadow: 0 8px 30px rgba(0, 0, 0, 0.06); min-width: min(760px, 92vw); }
+# .searchbar label { display: grid; gap: 4px; }
+# .searchbar label span { font-size: 11px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+# .searchbar select, .searchbar input { width: 100%; }
+# .searchbar.compact { grid-template-columns: 1fr 1fr; min-width: 0; box-shadow: none; padding: 10px; border-radius: 10px; }
+# button.primary, a.primary { background: #d0402f; color: #fff; border: 0; border-radius: 8px; padding: 9px 14px;
+#   font-weight: 600; text-decoration: none; cursor: pointer; display: inline-block; font-size: 13px; }
+# button.primary:hover, a.primary:hover { background: #b53525; }
+# a.ghost { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; color: var(--ink); text-decoration: none; font-size: 13px; }
+# 
+# /* Two ways to search */
+# .modes { display: flex; justify-self: center; background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 3px; }
+# .modes button { flex: 1; border: 0; background: transparent; color: var(--muted); border-radius: 999px; padding: 7px 14px; font-size: 13px; white-space: nowrap; }
+# .modes button.on { background: var(--ink); color: var(--on-accent); font-weight: 600; }
+# .sidebar .modes { margin-bottom: 10px; }
+# .sidebar .modes button { padding: 6px 4px; font-size: 12px; }
+# .picker { position: relative; display: grid; gap: 4px; }
+# .searchbar.compact .picker, .searchbar.compact .picker + label { grid-column: 1 / -1; }
+# .picker-list { position: absolute; top: 100%; left: 0; right: 0; min-width: 260px; z-index: 5; margin-top: 4px; background: var(--panel);
+#   border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgb(0 0 0 / 12%); padding: 4px; }
+# .picker-list ul { list-style: none; margin: 0; padding: 0; }
+# .picker-list li { padding: 8px 10px; border-radius: 6px; cursor: pointer; }
+# .picker-list li[aria-selected='true'] { background: var(--bg); }
+# .picker-list p { margin: 0; padding: 6px 10px; }
+# /* Filters sit on top of results, never in front of them */
+# .refine { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 6px; }
+# .refine select, .refine input { flex: 1 1 45%; min-width: 0; }
+# .planb { font-size: 13px; margin: 14px 0 4px; }
+# 
+# /* Result cards: who it is, can I book my date, and the action */
+# .results .card { display: grid; gap: 6px; padding: 12px 4px; border-bottom: 1px solid var(--line); cursor: default; }
+# .card-head { display: grid; gap: 2px; text-align: left; background: none; border: 0; padding: 0; cursor: pointer; color: inherit; font: inherit; }
+# .card-head .name { font-weight: 600; font-size: 15px; }
+# .card .status { margin: 0; font-size: 12px; }
+# .card .status.ok { color: #1f7a45; }
+# .card .status.wait { color: #9a5b00; }
+# .card .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+# .pill.credit { justify-self: start; font-size: 11px; padding: 1px 8px; border-radius: 999px; background: #e8f0fe; color: #1f4fb5; font-weight: 600; }
+# /* Shared lists */
+# .list-head { display: grid; gap: 8px; justify-items: start; margin-bottom: 12px; }
+# .list-head h2, .list-head p { margin: 0; }
+# .list-head select, .invite { width: 100%; }
+# .invite { display: grid; grid-template-columns: 1fr auto; gap: 6px; }
+# .list-head .actions { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; white-space: normal; }
+# .invite p { grid-column: 1 / -1; }
+# .invite input { min-width: 0; }
+# .want { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+# .heart.on { color: #b53525; font-weight: 600; }
+# .pill.both { font-size: 11px; padding: 1px 8px; border-radius: 999px; background: #fdeceb; color: #a12a1c; font-weight: 600; }
+# /* Yes / No / Change for the credit, on one line under the name */
+# .credit-mark { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+# .topbar .notice { flex-basis: 100%; margin: 0; }
+# .count.ok { background: #1f7a45; }
+# .upcoming { max-width: 640px; margin: 0 auto; padding: 24px 20px; width: 100%; }
+# .card .status.bad { color: #b3261e; }
+# details.closed { margin-top: 10px; }
+# details.closed summary { cursor: pointer; font-size: 12px; color: var(--muted); padding: 6px 0; }
+# details.closed .card { opacity: 0.6; }
+# /* One scrolling column: lists size to their content */
+# .sidebar { overflow-y: auto; }
+# .sidebar .results { flex: none; overflow: visible; }
+# .add-wrap { padding: 14px 0 4px; border-top: 1px solid var(--line); margin-top: 10px; }
+# .add-venue { display: grid; gap: 6px; }
+# .suggested { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+# 
+# /* Google rating line on a card */
+# .card .stars { color: #b8860b; text-decoration: none; justify-self: start; }
+# .card .stars:hover { text-decoration: underline; }
+# .attribution { margin-top: 12px; }
+# .empty { font-size: 14px; margin: 6px 0 2px; }
+# .upcoming-head { display: flex; align-items: center; justify-content: space-between; gap: 12px 16px; flex-wrap: wrap; margin-bottom: 20px; }
+# .upcoming-head h2 { margin: 0; }
+# .gcal { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+# .upcoming .results { display: flex; flex-direction: column; gap: 12px; }
+# .notice { background: #eef6ee; border: 1px solid #cfe3cf; border-radius: 8px; padding: 10px 12px; margin: 0 0 16px; }
+# 
+# /* --- Calendar tab ------------------------------------------------------------------------ */
+# .calendar { max-width: 1100px; margin: 0 auto; padding: 24px 20px; width: 100%; }
+# .cal-empty { max-width: 520px; margin: 40px auto; text-align: center; display: grid; gap: 12px; justify-items: center; }
+# .cal-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+# .cal-nav { display: flex; align-items: center; gap: 6px; }
+# .cal-nav .ghost { min-width: 36px; }
+# .cal-week { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+# .cal-head, .cal-allday, .cal-hours { display: grid; grid-template-columns: 56px repeat(7, 1fr); }
+# .cal-head > div { padding: 8px 6px; text-align: center; border-bottom: 1px solid var(--line); display: grid; gap: 2px; }
+# .cal-head span { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+# .cal-head b { font-size: 18px; font-weight: 600; }
+# .cal-head .today b { background: var(--red); color: #fff; border-radius: 999px; width: 30px; height: 30px; line-height: 30px; justify-self: center; }
+# .cal-allday { border-bottom: 1px solid var(--line); }
+# .cal-allday > div { padding: 4px 2px; display: grid; gap: 2px; align-content: start; min-height: 28px; border-left: 1px solid var(--line); }
+# .cal-allday > div:first-child { border-left: 0; padding: 8px 6px; text-align: right; }
+# .cal-scroll { height: min(62vh, 620px); overflow-y: auto; }
+# .cal-hours { position: relative; }
+# .cal-gutter { position: relative; }
+# .cal-gutter span { position: absolute; right: 8px; transform: translateY(-50%); font-size: 11px; color: var(--muted); }
+# .cal-col { position: relative; border-left: 1px solid var(--line); }
+# .cal-line { position: absolute; left: 0; right: 0; border-top: 1px solid #eeebe5; }
+# .cal-now { position: absolute; left: 0; right: 0; border-top: 2px solid var(--red); z-index: 2; }
+# .cal-now::before { content: ''; position: absolute; left: -5px; top: -6px; width: 10px; height: 10px; border-radius: 50%; background: var(--red); }
+# .cal-ev { display: block; overflow: hidden; border-radius: 6px; padding: 3px 6px; font-size: 12px; line-height: 1.3;
+#   background: #e7ecf7; color: #23345e; border-left: 3px solid #5b7bd5; text-decoration: none; z-index: 1; }
+# .cal-ev b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+# .cal-ev span { display: block; opacity: 0.8; }
+# .cal-ev:hover { filter: brightness(0.97); }
+# .cal-ev.k-dinner { background: #fbe4e0; color: #6e1d13; border-left-color: var(--red); }
+# .cal-ev.k-dinner-local { background: #fff; color: #6e1d13; border: 1px dashed var(--red); border-left: 3px solid var(--red); }
+# .cal-ev.k-opening { background: #fdf0d5; color: #5e4300; border-left-color: #d39a12; }
+# .cal-ev.free { background: transparent; border-style: dashed; }
+# .cal-agenda { display: none; list-style: none; margin: 0; padding: 0; }
+# .cal-agenda li { padding: 12px 0; border-bottom: 1px solid var(--line); display: grid; gap: 6px; }
+# .cal-agenda h3 { font-size: 14px; }
+# .cal-agenda li.today h3 { color: var(--red); }
+# .cal-agenda .cal-ev { padding: 8px 10px; font-size: 13px; }
+# .cal-legend { margin-top: 12px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+# .dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: #5b7bd5; margin-left: 6px; }
+# .dot.k-dinner { background: var(--red); margin-left: 0; }
+# .dot.k-opening { background: #d39a12; }
+# @media (max-width: 760px) {
+#   .cal-week { display: none; }
+#   .cal-agenda { display: block; }
+# }
+# 
+# /* --- Sign in -------------------------------------------------------------------------------- */
+# .auth { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+# .auth-card { width: 100%; max-width: 380px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+#   padding: 28px; display: grid; gap: 14px; }
+# .auth-card h1 { font-size: 22px; }
+# .auth-card p { margin: 0; }
+# .auth-card label { display: grid; gap: 6px; }
+# .auth-card label span { font-weight: 600; font-size: 13px; }
+# .auth-card input { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; font: inherit; }
+# .auth-card .primary { padding: 10px; }
+# .topbar .who { margin-left: auto; display: flex; align-items: center; gap: 8px; }

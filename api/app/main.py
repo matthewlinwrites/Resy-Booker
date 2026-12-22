@@ -15,9 +15,11 @@ from app.infra.logging import configure_logging
 from app.routes import (
     auth,
     bookings,
+    credit_reports,
     google,
     jobs,
-    lists,
+    link_reports,
+    my_places,
     ops,
     stats,
     submissions,
@@ -86,7 +88,9 @@ def create_app() -> FastAPI:
     app.include_router(auth.router, prefix="/v1")
     app.include_router(bookings.router, prefix="/v1")
     app.include_router(submissions.router, prefix="/v1")
-    app.include_router(lists.router, prefix="/v1")
+    app.include_router(link_reports.router, prefix="/v1")
+    app.include_router(credit_reports.router, prefix="/v1")
+    app.include_router(my_places.router, prefix="/v1")
 
     @app.get("/metrics", include_in_schema=False)
     async def metrics() -> Response:

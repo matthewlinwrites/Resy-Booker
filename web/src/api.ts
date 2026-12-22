@@ -26,6 +26,9 @@ export interface Venue {
   geocode_source: string | null;
   fields: Record<string, Resolved>;
   open_discrepancies: number;
+  link_reported: boolean; // flagged as broken, not checked yet
+  credit_checked_at: string | null; // when an admin last looked for the badge
+  credit_waiting: boolean; // someone reported on it, not checked yet
   booking_window: BookingWindow | null;
   distance_miles: number | null;
   for_date: ForDate | null;
@@ -80,15 +83,52 @@ export interface Discrepancy {
   kind: string;
   detail: string;
   claim_ids: number[];
-  status: string;
+  status: "open" | "fixed" | "acknowledged" | "dismissed";
   created_at: string;
 }
+
+/** Your two lists. A restaurant is on one or the other. */
+export type ListName = "want" | "been";
+
+export interface MyPlace {
+  list: ListName;
+  venue: Venue;
+}
+
+/** Answers waiting for one restaurant: did they see the Resy Credit badge? */
+export interface CreditReport {
+  venue_id: string;
+  venue_name: string;
+  city: string;
+  url: string | null;
+  current: string | null;
+  answers: { by: string; eligible: boolean; at: string }[];
+}
+
+export type LinkProblem = "not_loading" | "wrong_restaurant" | "not_on_resy";
+
+export interface LinkReport {
+  id: number;
+  venue_id: string;
+  venue_name: string;
+  city: string;
+  website: string | null;
+  url: string | null;
+  reports: string[];
+  created_at: string;
+}
+
+export type LinkDecision =
+  | { action: "new_link"; resy_url: string }
+  | { action: "works" }
+  | { action: "not_on_resy" };
 
 export interface Stats {
   venues: { total: number; geocoded: number };
   providers: Record<string, number>;
   resolved_status: Record<string, Record<string, number>>;
   discrepancies_open: Record<string, number>;
+  credit_reports_open: number;
   discrepancies_resolved: number;
 }
 
@@ -207,7 +247,7 @@ export const api = {
   stats: () => request<Stats>("/v1/stats"),
   regions: () => request<Scope>("/v1/regions"),
   filters: () => request<Filters>("/v1/filters"),
-  /** Signed in: anyone may report Resy credit; other fields need an admin. Credited to the account. */
+  /** Admins only. Credited to the account. */
   recordClaim: (body: {
     venue_id: string;
     field: string;
@@ -218,6 +258,41 @@ export const api = {
     request<{ claim_id: number | null }>("/v1/claims", {
       method: "POST",
       body: JSON.stringify(body),
+    }),
+  // Your own lists
+  myPlaces: (p: { date: string; time: string; seats: number }) =>
+    request<MyPlace[]>(`/v1/my-places?${qs(p)}`),
+  putMyPlace: (venueId: string, list: ListName) =>
+    request<void>(`/v1/my-places/${venueId}`, {
+      method: "PUT",
+      body: JSON.stringify({ list }),
+    }),
+  removeMyPlace: (venueId: string) =>
+    request<void>(`/v1/my-places/${venueId}`, { method: "DELETE" }),
+  // Resy Credit: anyone says what they saw, an admin checks before the mark changes
+  reportCredit: (venueId: string, eligible: boolean) =>
+    request<{ status: "waiting" | "recorded" }>(
+      `/v1/venues/${venueId}/credit-report`,
+      { method: "POST", body: JSON.stringify({ eligible }) },
+    ),
+  creditReports: () => request<CreditReport[]>("/v1/credit-reports"),
+  /** null closes the reports and leaves the mark alone. */
+  resolveCreditReport: (venueId: string, eligible: boolean | null) =>
+    request<{ status: string }>(`/v1/credit-reports/${venueId}/resolve`, {
+      method: "POST",
+      body: JSON.stringify({ eligible }),
+    }),
+  // Broken booking links: anyone reports, an admin decides
+  reportLink: (venueId: string, reason: LinkProblem) =>
+    request<{ status: string }>(`/v1/venues/${venueId}/link-report`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    }),
+  linkReports: () => request<LinkReport[]>("/v1/link-reports"),
+  resolveLinkReport: (id: number, decision: LinkDecision) =>
+    request<{ status: string }>(`/v1/link-reports/${id}/resolve`, {
+      method: "POST",
+      body: JSON.stringify(decision),
     }),
   // Suggested restaurants: anyone suggests, an admin decides
   suggestVenue: (body: { name: string; resy_url: string; address: string }) =>
@@ -269,39 +344,6 @@ export const api = {
       `/v1/bookings/${id}`,
       { method: "DELETE" },
     ),
-  // Shared lists
-  lists: () => request<SharedList[]>("/v1/lists"),
-  createList: (name: string) =>
-    request<SharedList>("/v1/lists", {
-      method: "POST",
-      body: JSON.stringify({ name }),
-    }),
-  deleteList: (id: string) =>
-    request<void>(`/v1/lists/${id}`, { method: "DELETE" }),
-  removeMember: (id: string, userId: number) =>
-    request<void>(`/v1/lists/${id}/members/${userId}`, { method: "DELETE" }),
-  inviteToList: (id: string) =>
-    request<{ token: string; expires_at: string }>(`/v1/lists/${id}/invite`, {
-      method: "POST",
-    }),
-  previewInvite: (token: string) =>
-    request<{ list_name: string; invited_by: string }>(
-      `/v1/lists/invites/${encodeURIComponent(token)}`,
-    ),
-  acceptInvite: (token: string) =>
-    request<SharedList>(`/v1/lists/invites/${encodeURIComponent(token)}`, {
-      method: "POST",
-    }),
-  pick: (id: string, venueId: string) =>
-    request<SharedList>(`/v1/lists/${id}/picks/${venueId}`, { method: "PUT" }),
-  unpick: (id: string, venueId: string) =>
-    request<SharedList>(`/v1/lists/${id}/picks/${venueId}`, {
-      method: "DELETE",
-    }),
-  listVenues: (
-    id: string,
-    p: { date: string; time: string; seats: number; near: string },
-  ) => request<Venue[]>(`/v1/lists/${id}/venues?${qs(p)}`),
   // Your Google Calendar
   googleStatus: () => request<GoogleStatus>("/v1/google/status"),
   googleAuthUrl: () => request<{ auth_url: string }>("/v1/google/auth-url"),
@@ -345,20 +387,11 @@ export interface Submission {
   resy_url: string;
   address: string;
   website: string | null;
-  status: "pending" | "approved" | "rejected";
+  status: "open" | "approved" | "rejected";
   note: string | null;
   submitted_by: string;
   created_at: string;
   venue_id: string | null;
-}
-
-/** Places a few people want to try, and who picked which. */
-export interface SharedList {
-  id: string;
-  name: string;
-  owner_id: number;
-  members: { id: number; name: string }[];
-  picks: { venue_id: string; user_ids: number[] }[];
 }
 
 export interface AuthResponse {

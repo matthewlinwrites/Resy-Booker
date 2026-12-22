@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { api, type Submission } from './api'
 
 const STATUS: Record<Submission['status'], string> = {
-  pending: 'waiting for approval',
+  open: 'waiting for approval',
   approved: 'approved',
   rejected: 'not added',
 }

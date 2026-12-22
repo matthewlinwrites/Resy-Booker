@@ -14,7 +14,6 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
-    ForeignKeyConstraint,
     Index,
     Integer,
     Text,
@@ -151,6 +150,12 @@ class Discrepancy(Base):
             postgresql_where=text("status = 'open'"),
         ),
         Index("ix_discrepancies_status_kind", "status", "kind"),
+        # Closed = anything but 'open': fixed (data changed, reconcile closed it), acknowledged
+        # (an admin agreed, nothing to change), dismissed (the finding was wrong).
+        CheckConstraint(
+            "status IN ('open', 'fixed', 'acknowledged', 'dismissed')",
+            name="ck_discrepancies_status",
+        ),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
@@ -158,7 +163,7 @@ class Discrepancy(Base):
         ForeignKey("venues.id", ondelete="CASCADE"), nullable=False
     )
     field: Mapped[str] = mapped_column(Text, nullable=False)
-    # conflict|stale|unverifiable|invalid|noncanonical_url|possible_duplicate
+    # conflict|stale|unverifiable|invalid|noncanonical_url|possible_duplicate|broken_link
     kind: Mapped[str] = mapped_column(Text, nullable=False)
     claim_ids: Mapped[list[int]] = mapped_column(ARRAY(BigInteger), nullable=False)
     detail: Mapped[str] = mapped_column(Text, nullable=False)
@@ -264,20 +269,69 @@ class Booking(Base):
     created_at: Mapped[datetime] = _now_col()
 
 
+class MyPlace(Base):
+    """A restaurant on one of a person's two lists: 'want' (to try) or 'been'."""
+
+    __tablename__ = "my_places"
+    __table_args__ = (CheckConstraint("list IN ('want', 'been')", name="ck_my_places_list"),)
+
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    venue_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("venues.id", ondelete="CASCADE"), primary_key=True
+    )
+    list: Mapped[str] = mapped_column(Text, nullable=False)
+    added_at: Mapped[datetime] = _now_col()
+
+
+class CreditReport(Base):
+    """Whether someone saw the Resy Credit badge. Changes nothing until an admin has checked."""
+
+    __tablename__ = "credit_reports"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('open', 'approved', 'rejected')", name="ck_credit_reports_status"
+        ),
+        Index(  # one waiting answer per person and restaurant
+            "uq_credit_reports_open",
+            "venue_id",
+            "user_id",
+            unique=True,
+            postgresql_where=text("status = 'open'"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    venue_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("venues.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    eligible: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False, server_default="open")
+    created_at: Mapped[datetime] = _now_col()
+    reviewed_by: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL")
+    )
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class VenueSubmission(Base):
     """A restaurant someone suggested. It becomes a Venue only when an admin approves it."""
 
     __tablename__ = "venue_submissions"
     __table_args__ = (
         CheckConstraint(
-            "status IN ('pending', 'approved', 'rejected')", name="ck_venue_submissions_status"
+            "status IN ('open', 'approved', 'rejected')", name="ck_venue_submissions_status"
         ),
         # The same restaurant can wait only once, however many people suggest it.
         Index(
-            "uq_venue_submissions_pending_resy_id",
+            "uq_venue_submissions_open_resy_id",
             "resy_id",
             unique=True,
-            postgresql_where=text("status = 'pending'"),
+            postgresql_where=text("status = 'open'"),
         ),
     )
 
@@ -290,7 +344,7 @@ class VenueSubmission(Base):
     resy_id: Mapped[str] = mapped_column(Text, nullable=False)
     address: Mapped[str] = mapped_column(Text, nullable=False)
     website: Mapped[str | None] = mapped_column(Text)
-    status: Mapped[str] = mapped_column(Text, nullable=False, server_default="pending")
+    status: Mapped[str] = mapped_column(Text, nullable=False, server_default="open")
     note: Mapped[str | None] = mapped_column(Text)  # why it was rejected, for the submitter
     reviewed_by: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="SET NULL")
@@ -299,53 +353,4 @@ class VenueSubmission(Base):
     venue_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("venues.id", ondelete="SET NULL")
     )
-    created_at: Mapped[datetime] = _now_col()
-
-
-class SharedList(Base):
-    """Places a few people want to try, e.g. "Want to try" or "Tahoe trip". Members only."""
-
-    __tablename__ = "lists"
-
-    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    name: Mapped[str] = mapped_column(Text, nullable=False)
-    owner_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
-    )
-    # SHA-256 of the one open invite link, cleared when someone uses it.
-    invite_hash: Mapped[str | None] = mapped_column(Text, unique=True)
-    invite_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    created_at: Mapped[datetime] = _now_col()
-
-
-class ListMember(Base):
-    __tablename__ = "list_members"
-
-    list_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("lists.id", ondelete="CASCADE"), primary_key=True
-    )
-    user_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True
-    )
-    created_at: Mapped[datetime] = _now_col()
-
-
-class ListPick(Base):
-    """One member wants to try one place. A place is on the list while anyone still picks it,
-    and someone who leaves takes their picks with them."""
-
-    __tablename__ = "list_picks"
-    __table_args__ = (
-        ForeignKeyConstraint(
-            ["list_id", "user_id"],
-            ["list_members.list_id", "list_members.user_id"],
-            ondelete="CASCADE",
-        ),
-    )
-
-    list_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
-    venue_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("venues.id", ondelete="CASCADE"), primary_key=True
-    )
-    user_id: Mapped[int] = mapped_column(Integer, primary_key=True)
     created_at: Mapped[datetime] = _now_col()

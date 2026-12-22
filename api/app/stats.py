@@ -63,6 +63,11 @@ async def compute_stats(session: AsyncSession) -> dict[str, Any]:
             "SELECT value->>'status', count(*) FROM resolved_fields "
             "WHERE field = 'resy_credit' GROUP BY 1",
         ),
+        "credit_reports_open": (
+            await scalar(
+                "SELECT count(DISTINCT venue_id) FROM credit_reports WHERE status = 'open'"
+            )
+        ).scalar_one(),
         "discrepancies_open": await _pairs(
             session,
             "SELECT kind, count(*) FROM discrepancies WHERE status = 'open' "

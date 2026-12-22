@@ -48,7 +48,7 @@ class SubmissionOut(BaseModel):
     resy_url: str
     address: str
     website: str | None
-    status: Literal["pending", "approved", "rejected"]
+    status: Literal["open", "approved", "rejected"]
     note: str | None
     submitted_by: str
     created_at: datetime
@@ -92,32 +92,38 @@ async def _listed(session: AsyncSession, resy_id: str) -> Venue | None:
     return (await session.execute(q)).scalar_one_or_none()
 
 
-@router.post("", status_code=201)
-async def suggest(body: SubmissionIn, session: Session, user: CurrentUser) -> SubmissionOut:
-    if not str(body.resy_url).startswith(RESY_PREFIX):
+def parse_resy_link(link: str) -> tuple[str, str]:
+    """(canonical URL, Resy venue id) of a restaurant's resy.com page, or a 422 saying why not."""
+    if not link.startswith(RESY_PREFIX):
         raise HTTPException(422, f"The Resy link must start with {RESY_PREFIX}")
-    canon = canonicalize_booking_url(str(body.resy_url), date.today())
+    canon = canonicalize_booking_url(link, date.today())
     if canon is None or canon.provider is not Provider.RESY or not canon.provider_venue_id:
         raise HTTPException(
-            422, "paste the restaurant's resy.com page, e.g. resy.com/cities/…/venues/…"
+            422, "paste the restaurant's resy.com page, e.g. https://resy.com/cities/…/venues/…"
         )
+    return canon.url, canon.provider_venue_id
+
+
+@router.post("", status_code=201)
+async def suggest(body: SubmissionIn, session: Session, user: CurrentUser) -> SubmissionOut:
+    url, resy_id = parse_resy_link(str(body.resy_url))
     s = VenueSubmission(
         submitted_by=user.id,
         name=body.name.strip(),
-        resy_url=canon.url,
-        resy_id=canon.provider_venue_id,
+        resy_url=url,
+        resy_id=resy_id,
         address=body.address.strip(),
         website=str(body.website) if body.website else None,
     )
     try:
         async with session.begin():
-            listed = await _listed(session, canon.provider_venue_id)
+            listed = await _listed(session, resy_id)
             if listed is not None:
                 raise HTTPException(409, f"{listed.name} is already listed, in {listed.city}")
             session.add(s)
             await session.flush()
             await session.refresh(s)
-    except IntegrityError as e:  # the one-pending-per-restaurant index
+    except IntegrityError as e:  # the one-open-per-restaurant index
         raise HTTPException(409, "This restaurant is already waiting for review") from e
     return _out(s, user)
 
@@ -138,7 +144,7 @@ async def my_submissions(session: Session, user: CurrentUser) -> list[Submission
 async def review_queue(
     session: Session,
     _: AdminUser,
-    status: Annotated[Literal["pending", "approved", "rejected"], Query()] = "pending",
+    status: Annotated[Literal["open", "approved", "rejected"], Query()] = "open",
 ) -> list[SubmissionOut]:
     """Everyone's suggestions, oldest first (admin only)."""
     q = (
@@ -156,7 +162,7 @@ async def _pending(session: AsyncSession, submission_id: int) -> tuple[VenueSubm
     s = await session.get(VenueSubmission, submission_id, with_for_update=True)
     if s is None:
         raise HTTPException(404, "No such suggestion")
-    if s.status != "pending":
+    if s.status != "open":
         raise HTTPException(409, f"This suggestion was already {s.status}")
     submitter = await session.get(User, s.submitted_by)
     assert submitter is not None  # foreign key

@@ -1,8 +1,7 @@
 """Accounts, as in ~/travel-bot: bcrypt password hashes and a signed (HS256) bearer token.
 
 The token carries only the user's id and an expiry. Every request that touches someone's own
-data (bookings, Google Calendar) resolves it to a User; nothing is shared between
-accounts except the lists someone invites another person to (routes/lists.py).
+data (bookings, Google Calendar) resolves it to a User; nothing is shared between accounts.
 """
 
 from __future__ import annotations

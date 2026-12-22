@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import {
   api,
   type Filters,
+  type ListName,
+  type MyPlace,
   type PlaceName,
   type Scope,
   type Stats,
@@ -12,7 +14,6 @@ import {
 import AddVenue from "./AddVenue";
 import Approvals from "./Approvals";
 import {
-  bookingCalendar,
   releaseReminder,
   upcoming,
   useBookings,
@@ -20,20 +21,21 @@ import {
 } from "./bookings";
 import { useAuth } from "./auth";
 import { useGoogle } from "./google";
-import CalendarView from "./CalendarView";
-import JoinInvite from "./JoinInvite";
-import ListHeader from "./ListHeader";
+import CreditReports from "./CreditReports";
+import Events from "./Events";
+import LinkReports from "./LinkReports";
 import MapView from "./MapView";
+import MyPlaces from "./MyPlaces";
 import PlacePicker from "./PlacePicker";
 import ReviewQueue from "./ReviewQueue";
 import VenueCard from "./VenueCard";
 import VenueDetail from "./VenueDetail";
-import { byAgreement, useLists, wanted, wantedLabel } from "./lists";
+import { clearShared, readShared } from "./share";
 import { compareVenues, rank } from "./sort";
 import { ratingsEnabled, useRatings } from "./ratings";
 import { bookable, clock, firstDay, isoDay, shortDate, timesFor } from "./time";
 
-type Tab = "find" | "lists" | "upcoming" | "calendar" | "approvals";
+type Tab = "find" | "places" | "events" | "approvals";
 
 /**
  * Two ways in. "place": you know the restaurant, so name it, then say when and how many.
@@ -60,14 +62,16 @@ interface Refine {
 
 export default function App() {
   const [tab, setTab] = useState<Tab>("find");
+  // Someone sent a Share link: open their restaurant, with their date, time and party.
+  const [shared] = useState(readShared);
   const [search, setSearch] = useState<Search>({
     where: "Mountain View",
-    date: isoDay(1),
-    time: "19:00",
-    party: 2,
+    date: shared?.date ?? isoDay(1),
+    time: shared?.time ?? "19:00",
+    party: shared?.party ?? 2,
   });
   const [mode, setMode] = useState<Mode>("browse");
-  const [searched, setSearched] = useState(false);
+  const [searched, setSearched] = useState(!!shared);
   const [places, setPlaces] = useState<PlaceName[]>([]);
   const [place, setPlace] = useState<PlaceName | null>(null); // the restaurant they named
   const [placeVenue, setPlaceVenue] = useState<Venue | null>(null); // its answer for this date
@@ -77,7 +81,12 @@ export default function App() {
   const [planB, setPlanB] = useState<Venue[]>([]);
   const [stats, setStats] = useState<Stats | null>(null);
   const [scope, setScope] = useState<Scope | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(
+    shared?.venue ?? null,
+  );
+  useEffect(() => {
+    if (shared) clearShared(); // a reload shouldn't re-open it
+  }, [shared]);
   const [error, setError] = useState<string | null>(null);
   const bookings = useBookings();
   const google = useGoogle();
@@ -180,6 +189,34 @@ export default function App() {
   }, [searched, mode, placeId, search, version]);
   const named = placeId && placeVenue?.id === placeId ? placeVenue : null;
 
+  const [mine, setMine] = useState<MyPlace[]>([]);
+  const [mineError, setMineError] = useState<string | null>(null);
+  const loadMine = useCallback(
+    () =>
+      api
+        .myPlaces({
+          date: search.date,
+          time: search.time,
+          seats: search.party,
+        })
+        .then((xs) => {
+          setMine(xs);
+          setMineError(null);
+        })
+        .catch((e: Error) =>
+          setMineError(`Couldn't load your lists: ${e.message}`),
+        ),
+    [search.date, search.time, search.party],
+  );
+  useEffect(() => {
+    loadMine();
+  }, [loadMine, version]);
+  const putMine = (venueId: string, list: ListName | null) =>
+    (list
+      ? api.putMyPlace(venueId, list)
+      : api.removeMyPlace(venueId)
+    ).then(loadMine);
+
   // Plan B: when few places can actually seat you, show the closest ones that can, by distance.
   // Never a place that is closed that day or not open at your time: a fallback must be bookable.
   // The credit filter still applies: someone spending the credit has no use for a place without it.
@@ -205,45 +242,11 @@ export default function App() {
     };
   }, [searched, seatable, venues, query]);
 
-  // The shared list open in the Lists tab, with the same per-date answers as search results.
-  const lists = useLists(tab === "lists");
-  const [listed, setListed] = useState<Venue[]>([]);
-  const listId = lists.active?.id;
-  const picked =
-    lists.active?.picks
-      .map((p) => p.venue_id)
-      .sort()
-      .join() ?? "";
-  useEffect(() => {
-    if (tab !== "lists" || !listId || !picked) return setListed([]);
-    let stale = false;
-    api
-      .listVenues(listId, {
-        date: search.date,
-        time: search.time,
-        seats: search.party,
-        near: search.where,
-      })
-      .then((xs) => {
-        if (stale) return;
-        setListed(xs);
-        setError(null);
-      })
-      .catch(
-        (e: Error) =>
-          !stale && setError(`Couldn't load this list: ${e.message}`),
-      );
-    return () => {
-      stale = true;
-    };
-  }, [tab, listId, picked, search, version]);
-  const onList = lists.active ? byAgreement(lists.active, listed) : [];
-
   const ratings = useRatings([
     ...venues,
     ...planB,
-    ...listed,
     ...(named ? [named] : []),
+    ...(tab === "places" ? mine.map((p) => p.venue) : []),
   ]);
   const starsOk = (v: Venue) =>
     !refine.stars || (ratings[v.id]?.stars ?? 0) >= refine.stars;
@@ -261,7 +264,7 @@ export default function App() {
   const next = upcoming(bookings.items, today);
   const openIssues = Object.values(stats?.discrepancies_open ?? {}).reduce(
     (a, b) => a + b,
-    0,
+    stats?.credit_reports_open ?? 0,
   );
   const addToGoogle = (b: Booking) =>
     bookings
@@ -281,45 +284,30 @@ export default function App() {
       );
 
   const card = (v: Venue) => {
-    const w = wanted(lists.active, v.id, user?.id ?? 0);
     return (
       <VenueCard
         key={v.id}
         v={v}
-        wanted={w}
-        wantedBy={wantedLabel(w, lists.active?.members.length ?? 0)}
-        onWant={(want) => lists.toggle(v.id, want)}
         rating={ratings[v.id]}
         date={search.date}
         time={search.time}
         party={search.party}
         selected={v.id === selectedId}
-        onOpen={() => setSelectedId(v.id)}
-        onBooked={(b) => {
-          setTab("upcoming");
-          bookings
-            .add(b)
-            .then(
-              (saved) =>
-                saved.calendar_error &&
-                google.setNotice(
-                  `Saved, but not on Google Calendar: ${saved.calendar_error}`,
-                ),
-            )
-            .catch((e: Error) =>
-              google.setNotice(`Couldn't save ${b.name}: ${e.message}`),
-            );
+        onOpen={() => {
+          setSelectedId(v.id);
+          setSearched(true);
+          setTab("find"); // the details sit beside the map
         }}
-        onCredit={(status, url) =>
-          api
-            .recordClaim({
-              venue_id: v.id,
-              field: "resy_credit",
-              value: { status },
-              source_url: url,
-            })
-            .then(refresh)
-        }
+        list={mine.find((p) => p.venue.id === v.id)?.list}
+        onList={(list) => putMine(v.id, list)}
+        // Saved where you are: the card says so, and offers Wrong time? and Undo.
+        onBooked={(b) => bookings.add(b)}
+        onUnbook={async (id) => {
+          const calendarError = await bookings.remove(id);
+          if (calendarError) google.setNotice(calendarError);
+        }}
+        onCredit={(eligible) => api.reportCredit(v.id, eligible).then(refresh)}
+        onReportLink={(reason) => api.reportLink(v.id, reason).then(refresh)}
         onRemind={(opensAt, url) =>
           google.connected
             ? google
@@ -359,7 +347,7 @@ export default function App() {
   const byName = tab === "find" && mode === "place";
   const searchBar = (
     <form
-      className={`searchbar ${searched || tab === "lists" ? "compact" : ""}`}
+      className={`searchbar ${searched ? "compact" : ""}`}
       onSubmit={(e) => {
         e.preventDefault();
         if (byName && !place) return; // typed, but nothing picked from the list
@@ -450,23 +438,17 @@ export default function App() {
             Find a table
           </button>
           <button
-            className={tab === "lists" ? "active" : ""}
-            onClick={() => setTab("lists")}
+            className={tab === "places" ? "active" : ""}
+            onClick={() => setTab("places")}
           >
-            Lists
+            My places
           </button>
           <button
-            className={tab === "upcoming" ? "active" : ""}
-            onClick={() => setTab("upcoming")}
+            className={tab === "events" ? "active" : ""}
+            onClick={() => setTab("events")}
           >
-            Upcoming{" "}
+            Events{" "}
             {next.length > 0 && <span className="count ok">{next.length}</span>}
-          </button>
-          <button
-            className={tab === "calendar" ? "active" : ""}
-            onClick={() => setTab("calendar")}
-          >
-            Calendar
           </button>
           {isAdmin && (
             <button
@@ -486,7 +468,6 @@ export default function App() {
             Sign out
           </button>
         </div>
-        <JoinInvite lists={lists} onJoined={() => setTab("lists")} />
         {/* In the header so it shows on every tab: Google's sign-in returns you to Find a table. */}
         {google.notice && (
           <p className="notice small" role="status">
@@ -550,7 +531,10 @@ export default function App() {
                   <select
                     value={refine.cuisine ?? ""}
                     onChange={(e) =>
-                      setRefine({ ...refine, cuisine: e.target.value || undefined })
+                      setRefine({
+                        ...refine,
+                        cuisine: e.target.value || undefined,
+                      })
                     }
                     aria-label="Cuisine"
                   >
@@ -607,7 +591,9 @@ export default function App() {
                   </select>
                   <button
                     className={`ghost chip ${refine.credit ? "on" : ""}`}
-                    onClick={() => setRefine({ ...refine, credit: !refine.credit })}
+                    onClick={() =>
+                      setRefine({ ...refine, credit: !refine.credit })
+                    }
                     title="Only places marked as taking the Amex Resy credit"
                   >
                     Resy Credit
@@ -624,19 +610,19 @@ export default function App() {
                 {error && <p className="error">{error}</p>}
                 {open.length > 0 ? (
                   <p className="muted small">
-                    {open.length} {open.length === 1 ? "place" : "places"} {around} ·{" "}
-                    {shortDate(search.date)}, {clock(search.time)} · {search.party}{" "}
-                    {search.party === 1 ? "person" : "people"} ·{" "}
+                    {open.length} {open.length === 1 ? "place" : "places"}{" "}
+                    {around} · {shortDate(search.date)}, {clock(search.time)} ·{" "}
+                    {search.party} {search.party === 1 ? "person" : "people"} ·{" "}
                     {byRating
                       ? "highest Google rating first"
                       : `nearest to ${search.where} center first`}
                   </p>
                 ) : refine.credit && closed.length + backup.length === 0 ? (
                   <p className="empty">
-                    No matches {around} are marked as taking the Resy Credit. Turn
-                    this filter off, check a place on Resy, then answer{" "}
-                    <b>Resy Credit?</b> on its card. It will show up here from then
-                    on.
+                    No matches {around} are marked as taking the Resy Credit.
+                    Turn this filter off, check a place on Resy, then answer{" "}
+                    <b>Resy Credit?</b> on its card. It will show up here from
+                    then on.
                   </p>
                 ) : (
                   <p className="empty">
@@ -658,7 +644,9 @@ export default function App() {
                 )}
                 {backup.length > 0 && (
                   <>
-                    {open.length > 0 && <h3 className="planb">Also close by</h3>}
+                    {open.length > 0 && (
+                      <h3 className="planb">Also close by</h3>
+                    )}
                     <ul className="results">{backup.map(card)}</ul>
                   </>
                 )}
@@ -698,131 +686,23 @@ export default function App() {
         </main>
       )}
 
-      {tab === "lists" && (
-        <main className="explore">
-          <aside className="sidebar">
-            <ListHeader lists={lists} me={user?.id ?? 0} />
-            {searchBar}
-            {error && <p className="error">{error}</p>}
-            {!picked && (
-              <p className="empty">
-                Nothing here yet. Tap <b>♡ Want to try</b> on a restaurant in
-                Find a table and it shows up here, for everyone on the list.
-              </p>
-            )}
-            <ul className="results">{onList.map(card)}</ul>
-            {onList.some((v) => ratings[v.id]) && (
-              <p className="muted small attribution">
-                Ratings from Google Maps
-              </p>
-            )}
-          </aside>
-          <section className="map-wrap">
-            <MapView
-              venues={onList}
-              region={scope?.regions[0] ?? null}
-              selectedId={selectedId}
-              onSelect={setSelectedId}
-            />
-          </section>
-          {selectedId && (
-            <VenueDetail
-              venueId={selectedId}
-              isAdmin={isAdmin}
-              onClose={() => setSelectedId(null)}
-              onChanged={refresh}
-            />
-          )}
-        </main>
+      {tab === "places" && (
+        <MyPlaces
+          items={mine}
+          error={mineError}
+          places={places}
+          onPut={putMine}
+          card={card}
+        />
       )}
-
-      {tab === "upcoming" && (
-        <main className="upcoming">
-          <div className="upcoming-head">
-            <h2>Upcoming</h2>
-            <div className="gcal muted small">
-              {google.status?.connected ? (
-                <>
-                  Google Calendar: connected
-                  {google.status.email ? ` as ${google.status.email}` : ""} ·{" "}
-                  <button className="link" onClick={google.disconnect}>
-                    Disconnect
-                  </button>
-                </>
-              ) : google.status?.configured ? (
-                <button className="ghost" onClick={google.connect}>
-                  Connect Google Calendar
-                </button>
-              ) : google.status ? (
-                <>
-                  Google Calendar isn't set up on the server yet (see README).
-                </>
-              ) : null}
-            </div>
-          </div>
-          {bookings.error && <p className="error">{bookings.error}</p>}
-          {next.length === 0 && (
-            <p className="muted">
-              Nothing yet. After you book on Resy, tap <b>I booked it</b> on the
-              restaurant to keep it here.
-            </p>
-          )}
-          <ul className="results">
-            {next.map((b) => (
-              <li key={b.id} className="card">
-                <div className="card-head">
-                  <span className="name">{b.name}</span>
-                  <span className="muted small">
-                    {shortDate(b.date)} · {clock(b.time)} · {b.party}{" "}
-                    {b.party === 1 ? "person" : "people"} · {b.city}
-                  </span>
-                </div>
-                <div className="actions">
-                  {b.google_event_id ? (
-                    <a
-                      className="ghost"
-                      href={b.google_link ?? undefined}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      ✓ In Google Calendar
-                    </a>
-                  ) : google.connected ? (
-                    <button className="primary" onClick={() => addToGoogle(b)}>
-                      Add to Google Calendar
-                    </button>
-                  ) : (
-                    <button
-                      className="primary"
-                      onClick={() => bookingCalendar(b)}
-                    >
-                      Add to calendar
-                    </button>
-                  )}
-                  {b.resy_url && (
-                    <a
-                      className="ghost"
-                      href={b.resy_url}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      Modify or cancel on Resy
-                    </a>
-                  )}
-                  <button className="link" onClick={() => removeBooking(b)}>
-                    Remove
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </main>
-      )}
-
-      {tab === "calendar" && (
-        <main className="calendar">
-          <CalendarView google={google} bookings={bookings.items} />
-        </main>
+      {tab === "events" && (
+        <Events
+          google={google}
+          bookings={bookings}
+          next={next}
+          onAddToGoogle={addToGoogle}
+          onRemove={removeBooking}
+        />
       )}
 
       {/* Admins only: the tab isn't rendered for anyone else, and the API refuses them too. */}
@@ -837,6 +717,8 @@ export default function App() {
               }}
             />
           </section>
+          <CreditReports version={version} onChanged={refresh} />
+          <LinkReports version={version} onChanged={refresh} />
           <ReviewQueue
             onChanged={refresh}
             onOpenVenue={(id) => {

@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from sqlalchemy import Float, and_, cast, exists, func, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth import AdminUser
 from app.domain.city_centroids import centroid_for
 from app.domain.city_centroids import known_cities as known_bay_cities
 from app.domain.fields import Provider
@@ -18,7 +19,7 @@ from app.domain.hours import open_on
 from app.domain.regions import REGIONS
 from app.domain.release import booking_window, opens_at
 from app.domain.urls import deep_link
-from app.infra.models import Claim, Discrepancy, ResolvedField, Source, Venue
+from app.infra.models import Claim, CreditReport, Discrepancy, ResolvedField, Source, Venue
 from app.routes.deps import Session
 
 router = APIRouter(tags=["venues"])
@@ -66,6 +67,9 @@ class VenueOut(BaseModel):
     geocode_source: str | None
     fields: dict[str, ResolvedOut]
     open_discrepancies: int
+    link_reported: bool = False  # someone flagged the booking link and nobody has checked it yet
+    credit_checked_at: datetime | None = None  # when an admin last saw the Resy Credit badge or not
+    credit_waiting: bool = False  # someone reported on the Resy Credit; an admin hasn't checked
     booking_window: BookingWindowOut | None = None
     distance_miles: float | None = None  # from the `near` city's centre, when one was given
     for_date: ForDateOut | None = None  # when a dining `date` was given
@@ -103,6 +107,37 @@ async def _open_counts(session: AsyncSession, venue_ids: list[uuid.UUID]) -> dic
         .group_by(Discrepancy.venue_id)
     )
     return {vid: int(n) for vid, n in rows.all()}
+
+
+async def _reported(session: AsyncSession, venue_ids: list[uuid.UUID]) -> set[uuid.UUID]:
+    rows = await session.execute(
+        select(Discrepancy.venue_id).where(
+            Discrepancy.venue_id.in_(venue_ids),
+            Discrepancy.kind == "broken_link",
+            Discrepancy.status == "open",
+        )
+    )
+    return set(rows.scalars())
+
+
+async def _credit_checked(
+    session: AsyncSession, venue_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, datetime]:
+    rows = await session.execute(
+        select(ResolvedField.venue_id, Claim.observed_at)
+        .join(Claim, Claim.id == ResolvedField.claim_id)
+        .where(ResolvedField.venue_id.in_(venue_ids), ResolvedField.field == "resy_credit")
+    )
+    return {venue_id: at for venue_id, at in rows.all()}
+
+
+async def _credit_waiting(session: AsyncSession, venue_ids: list[uuid.UUID]) -> set[uuid.UUID]:
+    rows = await session.execute(
+        select(CreditReport.venue_id).where(
+            CreditReport.venue_id.in_(venue_ids), CreditReport.status == "open"
+        )
+    )
+    return set(rows.scalars())
 
 
 def _has_field(field: str, *conds: Any) -> Any:
@@ -271,10 +306,18 @@ async def venues_out(
     ids = [v.id for v in venues]
     fields = await _fields_for(session, ids)
     counts = await _open_counts(session, ids)
-    return [
+    reported = await _reported(session, ids)
+    checked = await _credit_checked(session, ids)
+    waiting = await _credit_waiting(session, ids)
+    out = [
         _venue_out(v, fields[v.id], counts.get(v.id, 0), origin, dining_date, seats, at)
         for v in venues
     ]
+    for o in out:
+        o.link_reported = o.id in reported
+        o.credit_checked_at = checked.get(o.id)
+        o.credit_waiting = o.id in waiting
+    return out
 
 
 TZ_BAY = "America/Los_Angeles"
@@ -342,7 +385,9 @@ def _for_date(
 ) -> ForDateOut:
     url = fields.get("booking_url")
     book = None
-    if url and url.value.get("provider") == "resy":
+    platform = fields.get("reservation_provider")
+    left_resy = platform is not None and platform.value.get("provider") == "none"
+    if url and url.value.get("provider") == "resy" and not left_resy:
         u = str(url.value["url"])
         # Only resy.com pages take date/seats; a widget on the venue's own site is linked as is.
         book = deep_link(u, Provider.RESY, d, seats, dining_time) if "://resy.com/" in u else u
@@ -463,8 +508,9 @@ class ClaimOut(BaseModel):
 
 
 @router.get("/venues/{venue_id}/claims", response_model=list[ClaimOut])
-async def venue_claims(venue_id: uuid.UUID, session: Session) -> list[ClaimOut]:
-    """Full provenance trail: every observation of every field, newest first."""
+async def venue_claims(venue_id: uuid.UUID, session: Session, _: AdminUser) -> list[ClaimOut]:
+    """Full provenance trail: every observation of every field, newest first. Admins only:
+    it's how the data is checked, not something someone picking dinner needs."""
     rows = (
         await session.execute(
             select(Claim, Source)

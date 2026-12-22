@@ -9,12 +9,13 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, HttpUrl, ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import case, false, func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth import AdminUser, CurrentUser, is_admin
+from app.auth import AdminUser
 from app.domain.fields import ClaimRejected, FieldName, Method
 from app.infra import queue
-from app.infra.models import Discrepancy, User, Venue
+from app.infra.models import CreditReport, Discrepancy, User, Venue
 from app.ingest.claims import add_claim, audit, upsert_source
 from app.ingest.reconcile_job import reconcile_venue
 from app.routes.deps import Session
@@ -44,7 +45,7 @@ class DiscrepancyPage(BaseModel):
 async def list_discrepancies(
     session: Session,
     _: AdminUser,  # the review queue is for admins only
-    status: str = "open",
+    status: Literal["open", "fixed", "acknowledged", "dismissed"] = "open",
     kind: str | None = None,
     field: str | None = None,
     city: str | None = None,
@@ -101,13 +102,42 @@ class ManualClaimIn(BaseModel):
     reviewer: str | None = Field(default=None, max_length=100, description="ignored: the account")
 
 
-# What a signed-in person who isn't an admin may report: whether the Resy credit applied, as they
-# saw it on Resy. Everything else (release windows, links, party sizes...) is an admin's call.
-OPEN_TO_EVERYONE = {FieldName.RESY_CREDIT}
-
-
 def who(user: User) -> str:
     return (user.display_name or user.email)[:100]
+
+
+BROKEN_LINK = "broken_link"  # discrepancy kind opened by people, see routes/link_reports.py
+
+
+async def close_link_reports(
+    session: AsyncSession, venue_id: uuid.UUID, actor: str, claim_id: int | None, now: datetime
+) -> None:
+    """The link was changed, so whatever people reported about the old one is dealt with."""
+    await session.execute(
+        update(Discrepancy)
+        .where(
+            Discrepancy.venue_id == venue_id,
+            Discrepancy.kind == BROKEN_LINK,
+            Discrepancy.status == "open",
+        )
+        .values(status="fixed", resolved_at=now, resolved_by=actor, resolution_claim_id=claim_id)
+    )
+
+
+async def close_credit_reports(
+    session: AsyncSession, venue_id: uuid.UUID, eligible: bool | None, admin: User, now: datetime
+) -> None:
+    """Close what people said about the Resy Credit: approved if it matches what the admin saw."""
+    matches = CreditReport.eligible.is_(eligible) if eligible is not None else false()
+    await session.execute(
+        update(CreditReport)
+        .where(CreditReport.venue_id == venue_id, CreditReport.status == "open")
+        .values(
+            status=case((matches, "approved"), else_="rejected"),
+            reviewed_by=admin.id,
+            reviewed_at=now,
+        )
+    )
 
 
 class ManualClaimOut(BaseModel):
@@ -117,15 +147,13 @@ class ManualClaimOut(BaseModel):
 
 @router.post("/claims", response_model=ManualClaimOut, status_code=201)
 async def record_manual_claim(
-    body: ManualClaimIn, session: Session, user: CurrentUser
+    body: ManualClaimIn, session: Session, user: AdminUser
 ) -> ManualClaimOut:
     """Record a fact a human verified by looking at a public page (e.g. Resy credit eligibility).
 
-    Nothing here fetches the page: the person looked at it in their own browser. Anyone signed in
-    can report Resy credit; other fields need an admin. The claim is credited to the account.
+    Nothing here fetches the page: the person looked at it in their own browser. Admins only:
+    everyone else reports Resy Credit through routes/credit_reports.py, which an admin checks.
     """
-    if body.field not in OPEN_TO_EVERYONE and not is_admin(user):
-        raise HTTPException(403, "Only an admin can record this")
     reviewer = who(user)
     if await session.get(Venue, body.venue_id) is None:
         raise HTTPException(404, "venue not found")
@@ -160,6 +188,11 @@ async def record_manual_claim(
         entity_id=str(body.venue_id),
         diff={"field": body.field, "value": body.value, "claim_id": claim_id},
     )
+    if body.field is FieldName.BOOKING_URL:
+        await close_link_reports(session, body.venue_id, reviewer, claim_id, now)
+    if body.field is FieldName.RESY_CREDIT:
+        eligible = body.value.get("status") == "eligible"
+        await close_credit_reports(session, body.venue_id, eligible, user, now)
     result = await reconcile_venue(session, body.venue_id, now=now)
     await session.commit()
     return ManualClaimOut(claim_id=claim_id, reconcile=result)
@@ -184,7 +217,7 @@ async def resolve_discrepancy(
         raise HTTPException(409, f"discrepancy is already {d.status}")
     venue = await session.get(Venue, d.venue_id)
     assert venue is not None
-    d.status = "dismissed" if body.action == "dismiss" else "resolved"
+    d.status = "dismissed" if body.action == "dismiss" else "acknowledged"
     d.resolved_at = datetime.now(UTC)
     d.resolved_by = who(admin)
     await audit(

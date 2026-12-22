@@ -1,12 +1,12 @@
 import { useState, type FormEvent } from 'react'
 import { useAuth } from './auth'
-import { joinToken } from './lists'
+import { readShared } from './share'
 
 /** Sign in, or create an account. Each person has their own bookings and Google Calendar. */
 export default function AuthPage() {
   const { login, register } = useAuth()
-  const invited = joinToken() !== null
-  const [mode, setMode] = useState<'login' | 'register'>(invited ? 'register' : 'login')
+  const shared = readShared() !== null // opened from a Share link
+  const [mode, setMode] = useState<'login' | 'register'>('login')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [name, setName] = useState('')
@@ -33,7 +33,7 @@ export default function AuthPage() {
       <form className="auth-card" onSubmit={submit}>
         <h1>{creating ? 'Create your account' : 'Welcome back'}</h1>
         <p className="muted">
-          {invited && 'Someone shared a restaurant list with you. '}
+          {shared && 'Someone shared a restaurant with you. '}
           {creating ? 'Your bookings and calendar stay yours.' : 'Sign in to Table for Two'}
         </p>
         {creating && (

@@ -106,7 +106,7 @@ async def reconcile_venue(
         await session.execute(
             update(Discrepancy)
             .where(Discrepancy.id.in_(to_close))
-            .values(status="resolved", resolved_at=now, resolved_by="system:reconcile")
+            .values(status="fixed", resolved_at=now, resolved_by="system:reconcile")
         )
 
     return {

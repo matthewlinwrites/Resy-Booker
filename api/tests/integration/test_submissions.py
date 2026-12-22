@@ -42,7 +42,7 @@ async def test_listed_only_after_an_admin_approves(app_client: httpx.AsyncClient
     r = await app_client.post("/v1/submissions", json=HONO, headers=her)
     assert r.status_code == 201, r.text
     sub = r.json()
-    assert sub["status"] == "pending" and "date=" not in sub["resy_url"]
+    assert sub["status"] == "open" and "date=" not in sub["resy_url"]
     assert await _names(app_client) == []
 
     queue = (await app_client.get("/v1/submissions/queue", headers=admin)).json()

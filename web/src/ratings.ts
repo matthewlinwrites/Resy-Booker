@@ -22,6 +22,22 @@ export interface Rating {
   url: string | null
 }
 
+export interface Review {
+  author: string
+  authorUrl: string | null
+  photo: string | null
+  stars: number | null
+  when: string // "a month ago"
+  text: string
+  url: string | null
+}
+/** Up to five, Google's limit, in Google's own order (most relevant first). */
+export interface Reviews {
+  rating: Rating | null
+  url: string | null
+  items: Review[]
+}
+
 interface LatLng {
   lat(): number
   lng(): number
@@ -33,6 +49,13 @@ interface PlaceResult {
   rating?: number | null
   userRatingCount?: number | null
   googleMapsURI?: string | null
+  reviews?: {
+    authorAttribution?: { displayName?: string | null; uri?: string | null; photoURI?: string | null } | null
+    rating?: number | null
+    relativePublishTimeDescription?: string | null
+    text?: string | null
+    googleMapsURI?: string | null
+  }[] | null
   fetchFields(req: { fields: string[] }): Promise<unknown>
 }
 interface PlacesLib {
@@ -102,7 +125,12 @@ function saveId(venueId: string, placeId: string) {
 }
 
 const FIELDS = ['id', 'displayName', 'location', 'rating', 'userRatingCount', 'googleMapsURI']
-const memory = new Map<string, Rating | null>()
+/** A page-load cache that also survives Vite's live code refresh, which would otherwise empty it. */
+function pageCache<T>(name: string): Map<string, T> {
+  const kept = import.meta.hot?.data as Record<string, Map<string, T>> | undefined
+  return kept ? (kept[name] ??= new Map()) : new Map()
+}
+const memory = pageCache<Rating | null>('ratings')
 
 function toRating(p: PlaceResult): Rating | null {
   if (p.rating == null || !p.userRatingCount) return null
@@ -133,6 +161,39 @@ async function lookup(v: Venue): Promise<Rating | null> {
   )
   saveId(v.id, hit ? hit.id : NO_MATCH)
   return hit ? toRating(hit) : null
+}
+
+const reviewMemory = pageCache<Reviews>('reviews')
+
+/**
+ * Reviews for one restaurant, or null if we can't match it to a Google listing. Google bills
+ * these above ratings, so call it only for a restaurant someone opened. Kept in memory for this
+ * page load only, like ratings; a failure isn't remembered, so it can be retried.
+ */
+export async function loadReviews(v: Venue): Promise<Reviews | null> {
+  const seen = reviewMemory.get(v.id)
+  if (seen) return seen
+  if (!loadIds()[v.id]) await lookup(v) // not matched yet: this remembers its place ID
+  const id = loadIds()[v.id]
+  if (!id || id === NO_MATCH) return null
+  const { Place } = await places()
+  const p = new Place({ id })
+  await p.fetchFields({ fields: ['rating', 'userRatingCount', 'googleMapsURI', 'reviews'] })
+  const found: Reviews = {
+    rating: toRating(p),
+    url: p.googleMapsURI ?? null,
+    items: (p.reviews ?? []).map((r) => ({
+      author: r.authorAttribution?.displayName ?? 'A Google user',
+      authorUrl: r.authorAttribution?.uri ?? null,
+      photo: r.authorAttribution?.photoURI ?? null,
+      stars: r.rating ?? null,
+      when: r.relativePublishTimeDescription ?? '',
+      text: r.text ?? '',
+      url: r.googleMapsURI ?? null,
+    })),
+  }
+  reviewMemory.set(v.id, found)
+  return found
 }
 
 /** Ratings for the venues on screen: undefined = still loading, null = no confident match. */

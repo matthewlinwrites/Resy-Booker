@@ -26,8 +26,10 @@ export default function ReviewQueue({ onOpenVenue, onChanged }: Props) {
   const load = useCallback(async () => {
     try {
       const page = await api.discrepancies({ kind: kind || undefined });
-      setItems(page.items);
-      setTotal(page.total);
+      // Broken links have their own section, with the buttons to fix them.
+      const rest = page.items.filter((d) => d.kind !== "broken_link");
+      setItems(rest);
+      setTotal(page.total - (page.items.length - rest.length));
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));

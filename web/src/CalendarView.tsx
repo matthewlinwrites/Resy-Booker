@@ -12,6 +12,10 @@ const HOURS = Array.from({ length: 24 }, (_, i) => i)
 interface Props {
   google: Google
   bookings: Booking[]
+  /** An event was clicked. Dinners saved here come with their booking. */
+  onOpen: (it: CalendarItem, booking?: Booking) => void
+  /** Change this to load the week again. */
+  version: number
 }
 
 const hourLabel = (h: number) => (h === 0 ? '12 AM' : h < 12 ? `${h} AM` : h === 12 ? '12 PM' : `${h - 12} PM`)
@@ -36,27 +40,20 @@ function localDinners(bookings: Booking[]): CalendarItem[] {
     })
 }
 
-function Chip({ it, style }: { it: CalendarItem; style?: React.CSSProperties }) {
+function Chip({ it, style, onOpen }: { it: CalendarItem; style?: React.CSSProperties; onOpen: (it: CalendarItem) => void }) {
   const cls = `cal-ev ${it.kind ? `k-${it.kind}` : ''} ${it.busy ? '' : 'free'}`
-  const body = (
-    <>
+  const title = [it.summary, timeRange(it), it.location].filter(Boolean).join('\n')
+  return (
+    <button className={cls} style={style} title={title} onClick={() => onOpen(it)}>
       <b>{it.summary}</b>
       {!it.all_day && <span>{timeRange(it)}</span>}
-    </>
-  )
-  const title = [it.summary, timeRange(it), it.location].filter(Boolean).join('\n')
-  return it.html_link ? (
-    <a className={cls} style={style} href={it.html_link} target="_blank" rel="noreferrer" title={title}>
-      {body}
-    </a>
-  ) : (
-    <div className={cls} style={style} title={title}>
-      {body}
-    </div>
+    </button>
   )
 }
 
-export default function CalendarView({ google, bookings }: Props) {
+export default function CalendarView({ google, bookings, onOpen, version }: Props) {
+  const open = (it: CalendarItem) =>
+    onOpen(it, bookings.find((b) => b.google_event_id === it.id || `local:${b.id}` === it.id))
   const [weekStart, setWeekStart] = useState(() => startOfWeek(new Date()))
   const [items, setItems] = useState<CalendarItem[]>([])
   const [loading, setLoading] = useState(false)
@@ -85,7 +82,7 @@ export default function CalendarView({ google, bookings }: Props) {
     return () => {
       stale = true
     }
-  }, [google.connected, weekStart, bookings])
+  }, [google.connected, weekStart, bookings, version])
 
   useEffect(() => {
     if (grid.current) grid.current.scrollTop = SCROLL_TO * HOUR
@@ -149,7 +146,7 @@ export default function CalendarView({ google, bookings }: Props) {
             {days.map((d) => (
               <div key={d.date.toISOString()}>
                 {d.allDay.map((it) => (
-                  <Chip key={it.id} it={it} />
+                  <Chip key={it.id} it={it} onOpen={open} />
                 ))}
               </div>
             ))}
@@ -176,6 +173,7 @@ export default function CalendarView({ google, bookings }: Props) {
                   <Chip
                     key={p.item.id}
                     it={p.item}
+                    onOpen={open}
                     style={{
                       position: 'absolute',
                       top: (p.startMin / 60) * HOUR,
@@ -199,7 +197,7 @@ export default function CalendarView({ google, bookings }: Props) {
             {d.allDay.length + d.timed.length === 0 ? (
               <p className="muted small">Nothing scheduled</p>
             ) : (
-              [...d.allDay, ...d.timed].map((it) => <Chip key={it.id} it={it} />)
+              [...d.allDay, ...d.timed].map((it) => <Chip key={it.id} it={it} onOpen={open} />)
             )}
           </li>
         ))}

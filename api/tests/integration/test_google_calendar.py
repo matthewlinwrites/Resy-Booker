@@ -151,6 +151,16 @@ async def test_lists_the_week(app_client: httpx.AsyncClient, fake: FakeGoogle) -
     await connect_google(app_client, me, ME)
     fake.extra[ME] = [
         {
+            "id": "declined",
+            "summary": "Party",
+            "start": {"dateTime": "2027-01-08T19:00:00-08:00"},
+            "end": {"dateTime": "2027-01-08T21:00:00-08:00"},
+            "attendees": [
+                {"email": "host@example.com", "responseStatus": "accepted"},
+                {"email": ME, "self": True, "responseStatus": "declined"},
+            ],
+        },
+        {
             "id": "standup",
             "summary": "Standup",
             "start": {"dateTime": "2027-01-08T09:00:00-08:00"},
@@ -174,10 +184,11 @@ async def test_lists_the_week(app_client: httpx.AsyncClient, fake: FakeGoogle) -
     r = await app_client.get("/v1/calendar/events", params=WEEK, headers=me)
     assert r.status_code == 200, r.text
     items = {i["id"]: i for i in r.json()}
-    assert set(items) - {"standup", "trip", "hold"} == {next(iter(fake.events_of(ME)))}
+    assert set(items) - {"standup", "trip", "hold", "declined"} == {next(iter(fake.events_of(ME)))}
     assert "gone" not in items
     assert items["trip"]["all_day"] is True and items["trip"]["end"] == "2027-01-11"
     assert items["hold"]["summary"] == "(busy)" and items["hold"]["busy"] is False
+    assert items["declined"]["busy"] is False and items["standup"]["busy"] is True
     assert items["standup"]["kind"] is None
     assert [i["kind"] for i in r.json() if i["kind"]] == ["opening"]
 

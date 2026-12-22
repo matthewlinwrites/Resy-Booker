@@ -47,6 +47,8 @@ export interface BookingStore {
   /** Saves to your account; the server also puts it on your Google Calendar if connected. */
   add: (b: BookingIn) => Promise<Booking>
   addToCalendar: (id: string) => Promise<Booking>
+  /** Changes your record of it, and its Google Calendar event. Not the reservation on Resy. */
+  update: (id: string, b: { date: string; time: string; party: number }) => Promise<Booking>
   /** Removes it, and its Google Calendar event. Resolves to a calendar problem, if any. */
   remove: (id: string) => Promise<string | null>
   error: string | null
@@ -85,12 +87,17 @@ export function useBookings(): BookingStore {
     replace(saved)
     return saved
   }
+  const update = async (id: string, b: { date: string; time: string; party: number }) => {
+    const saved = await api.updateBooking(id, b)
+    replace(saved)
+    return saved
+  }
   const remove = async (id: string) => {
     const r = await api.deleteBooking(id)
     setItems((xs) => xs.filter((x) => x.id !== id))
     return r.calendar_error
   }
-  return { items, add, addToCalendar, remove, error }
+  return { items, add, addToCalendar, update, remove, error }
 }
 
 export function upcoming(items: Booking[], today: string): Booking[] {
@@ -109,7 +116,7 @@ function ics(uid: string, start: Date, minutes: number, title: string, body: str
   return [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//Table for Two//EN',
+    'PRODID:-//Resy Booker//EN',
     'BEGIN:VEVENT',
     `UID:${uid}@tablefortwo.local`,
     `DTSTAMP:${stamp(new Date())}`,

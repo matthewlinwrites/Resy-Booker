@@ -339,6 +339,14 @@ export const api = {
     }),
   bookingToCalendar: (id: string) =>
     request<Booking>(`/v1/bookings/${id}/calendar`, { method: "POST" }),
+  updateBooking: (
+    id: string,
+    b: { date: string; time: string; party: number },
+  ) =>
+    request<Booking>(`/v1/bookings/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(b),
+    }),
   deleteBooking: (id: string) =>
     request<{ status: string; calendar_error: string | null }>(
       `/v1/bookings/${id}`,
@@ -354,6 +362,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  deleteCalendarEvent: (id: string) =>
+    request<{ status: string }>(
+      `/v1/calendar/events/${encodeURIComponent(id)}`,
+      { method: "DELETE" },
+    ),
   calendarEvents: (start: string, end: string) =>
     request<CalendarItem[]>(`/v1/calendar/events?${qs({ start, end })}`),
 };
@@ -440,6 +453,6 @@ export interface CalendarItem {
   all_day: boolean;
   location: string | null;
   html_link: string | null;
-  kind: "dinner" | "opening" | string | null; // set when Table for Two made it
+  kind: "dinner" | "opening" | string | null; // set when Resy Booker made it
   busy: boolean;
 }

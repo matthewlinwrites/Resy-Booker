@@ -1,4 +1,4 @@
-# resy-booker: Dining Intelligence
+# Resy Booker
 
 A backend service that enriches restaurant records with **provenance-tracked booking metadata**.
 For each venue it answers four questions:
@@ -63,6 +63,9 @@ emails aren't verified at sign-up.
 
 **My places.** Two private lists per account: *Want to try* and *Been*. A restaurant is on one or the
 other, so marking it *Been* takes it off *Want to try*.
+
+**Clashes.** If your date and time overlap a dinner you've saved, or a busy event on your connected
+Google Calendar, the results say so and *I booked it* asks before saving. Dinner counts as two hours.
 
 **Google reviews.** Opening a restaurant shows up to five Google reviews (Google's limit), fetched live
 in the browser with `VITE_GOOGLE_MAPS_KEY` and never stored. They load only for the restaurant someone

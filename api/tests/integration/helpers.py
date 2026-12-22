@@ -90,6 +90,12 @@ class FakeGoogle:
                 e["htmlLink"] = f"https://calendar.google.com/event?eid={eid}"
                 events[eid] = e
                 return httpx.Response(200, json=e)
+            if req.method == "PATCH":
+                eid = url.rsplit("/", 1)[1]
+                if eid not in events:
+                    return httpx.Response(404)
+                events[eid] |= json.loads(req.content)
+                return httpx.Response(200, json=events[eid])
             if req.method == "DELETE":
                 eid = url.rsplit("/", 1)[1]
                 return httpx.Response(204 if events.pop(eid, None) else 410)

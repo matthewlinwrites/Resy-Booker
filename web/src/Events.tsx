@@ -3,7 +3,9 @@ import {
   type Booking,
   type BookingStore,
 } from "./bookings";
+import { useState } from "react";
 import CalendarView from "./CalendarView";
+import EventPopup, { type Opened } from "./EventPopup";
 import type { Google } from "./google";
 import ShareButton from "./ShareButton";
 import { clock, shortDate } from "./time";
@@ -25,6 +27,8 @@ export default function Events({
   onAddToGoogle,
   onRemove,
 }: Props) {
+  const [opened, setOpened] = useState<Opened | null>(null);
+  const [version, setVersion] = useState(0); // bump to load the week again
   return (
     <main className="events">
       <div className="events-head">
@@ -55,19 +59,14 @@ export default function Events({
               <span className="muted small">
                 {shortDate(b.date)} · {clock(b.time)} · {b.party}{" "}
                 {b.party === 1 ? "person" : "people"} · {b.city}
+                {b.google_event_id && " · ✓ In Google Calendar"}
               </span>
             </div>
             <div className="actions">
-              {b.google_event_id ? (
-                <a
-                  className="ghost"
-                  href={b.google_link ?? undefined}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  ✓ In Google Calendar
-                </a>
-              ) : google.connected ? (
+              <button className="ghost" onClick={() => setOpened({ booking: b })}>
+                Change
+              </button>
+              {b.google_event_id ? null : google.connected ? (
                 <button className="primary" onClick={() => onAddToGoogle(b)}>
                   Add to Google Calendar
                 </button>
@@ -104,7 +103,21 @@ export default function Events({
           </li>
         ))}
       </ul>
-      <CalendarView google={google} bookings={bookings.items} />
+      <CalendarView
+        google={google}
+        bookings={bookings.items}
+        version={version}
+        onOpen={(item, booking) => setOpened(booking ? { booking } : { item })}
+      />
+      {opened && (
+        <EventPopup
+          opened={opened}
+          bookings={bookings}
+          google={google}
+          onClose={() => setOpened(null)}
+          onEventRemoved={() => setVersion((n) => n + 1)}
+        />
+      )}
     </main>
   );
 }

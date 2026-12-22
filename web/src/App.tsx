@@ -29,7 +29,8 @@ import Modal from "./Modal";
 import MyPlaces from "./MyPlaces";
 import PlacePicker from "./PlacePicker";
 import ReviewQueue from "./ReviewQueue";
-import VenueCard from "./VenueCard";
+import VenueCard, { ClashList } from "./VenueCard";
+import { useConflicts } from "./conflicts";
 import VenueDetail from "./VenueDetail";
 import { clearShared, readShared } from "./share";
 import { compareVenues, rank } from "./sort";
@@ -93,6 +94,27 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const bookings = useBookings();
   const google = useGoogle();
+  // The dinner you just booked from this search: a success, not a clash with itself.
+  // It counts again once the search moves to another date or time.
+  const [justBooked, setJustBooked] = useState<{
+    booking: Booking;
+    date: string;
+    time: string;
+  } | null>(null);
+  const fromThisSearch =
+    justBooked &&
+    justBooked.date === search.date &&
+    justBooked.time === search.time &&
+    bookings.items.some((b) => b.id === justBooked.booking.id)
+      ? bookings.items.find((b) => b.id === justBooked.booking.id)
+      : undefined;
+  const clashes = useConflicts(
+    search.date,
+    search.time,
+    bookings.items,
+    google.connected,
+    fromThisSearch,
+  );
   const { user, logout } = useAuth();
   const [version, setVersion] = useState(0); // bump to refetch after a write
   const refresh = useCallback(() => setVersion((n) => n + 1), []);
@@ -299,7 +321,17 @@ export default function App() {
         list={mine.find((p) => p.venue.id === v.id)?.list}
         onList={(list) => putMine(v.id, list)}
         // Saved where you are: the card says so, and offers Wrong time? and Undo.
-        onBooked={(b) => bookings.add(b)}
+        onBooked={(b) =>
+          bookings.add(b).then((saved) => {
+            setJustBooked({
+              booking: saved,
+              date: search.date,
+              time: search.time,
+            });
+            return saved;
+          })
+        }
+        onCheck={clashes.check}
         onUnbook={async (id) => {
           const calendarError = await bookings.remove(id);
           if (calendarError) google.setNotice(calendarError);
@@ -317,6 +349,87 @@ export default function App() {
       />
     );
   };
+
+  // A clash with your plans has to be acknowledged once per date, time and set of plans;
+  // after that the banner above the results keeps it in view.
+  const clashKey =
+    clashes.now.length > 0
+      ? [
+          search.date,
+          search.time,
+          ...clashes.now.map((c) => c.title + c.when),
+        ].join("|")
+      : "";
+  const [seenClash, setSeenClash] = useState("");
+  const clashModal =
+    tab === "find" && searched && clashKey && clashKey !== seenClash ? (
+      <Modal
+        label="You already have plans"
+        onClose={() => setSeenClash(clashKey)}
+      >
+        <div className="confirm">
+          <h2>
+            You already have plans around {clock(search.time)} on{" "}
+            {shortDate(search.date)}
+          </h2>
+          <ClashList items={clashes.now} />
+          <p className="muted small">Counting 2 hours for dinner.</p>
+          <div className="confirm-actions">
+            <button
+              className="ghost"
+              onClick={() => {
+                setSeenClash(clashKey);
+                document.getElementById("search-time")?.focus();
+              }}
+            >
+              Pick another time
+            </button>
+            <button
+              className="primary"
+              autoFocus
+              onClick={() => setSeenClash(clashKey)}
+            >
+              Got it, keep looking
+            </button>
+          </div>
+        </div>
+      </Modal>
+    ) : null;
+
+  // Said once above the results: it's about your evening, not any one restaurant.
+  const booked = fromThisSearch ? (
+    <div className="ask booked small" role="status">
+      <b>
+        Booked: {fromThisSearch.name}, {shortDate(fromThisSearch.date)} at{" "}
+        {clock(fromThisSearch.time)}
+      </b>
+      <span>
+        It's in Events
+        {fromThisSearch.google_event_id
+          ? " and on your Google Calendar"
+          : ""}.{" "}
+        <button className="link" onClick={() => setTab("events")}>
+          See Events
+        </button>
+      </span>
+    </div>
+  ) : null;
+
+  const clashNote =
+    clashes.now.length > 0 ? (
+      <div className="ask clash small" role="status">
+        <b>
+          You already have plans around {clock(search.time)} on{" "}
+          {shortDate(search.date)}
+        </b>
+        <ClashList items={clashes.now} />
+        <span className="muted">Counting 2 hours for dinner.</span>
+      </div>
+    ) : clashes.calendarFailed ? (
+      <p className="muted small">
+        Couldn't check your Google Calendar for clashes.
+      </p>
+    ) : null;
 
   const changeMode = (m: Mode) => {
     setMode(m);
@@ -389,6 +502,7 @@ export default function App() {
       <label>
         <span>Time</span>
         <select
+          id="search-time"
           value={search.time}
           onChange={(e) => setSearch({ ...search, time: e.target.value })}
         >
@@ -426,7 +540,7 @@ export default function App() {
     <div className="app">
       <header className="topbar">
         <h1>
-          Table for Two <span>Resy, SF to San Jose</span>
+          Resy Booker <span>SF to San Jose</span>
         </h1>
         <nav>
           <button
@@ -499,6 +613,7 @@ export default function App() {
                     looks across every city we cover.
                   </p>
                 )}
+                {named && clashNote}
                 {named && (
                   <>
                     <ul className="results">{card(named)}</ul>
@@ -633,6 +748,9 @@ export default function App() {
                       : ". Try another time or a wider distance."}
                   </p>
                 )}
+                {booked}
+                {clashNote}
+                {clashModal}
                 <ul className="results">{open.map(card)}</ul>
                 {closed.length > 0 && (
                   <details className="closed">
@@ -729,10 +847,7 @@ export default function App() {
           </section>
           <CreditReports version={version} onChanged={refresh} />
           <LinkReports version={version} onChanged={refresh} />
-          <ReviewQueue
-            onChanged={refresh}
-            onOpenVenue={setPopupId}
-          />
+          <ReviewQueue onChanged={refresh} onOpenVenue={setPopupId} />
         </main>
       )}
 

@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import type { Venue } from './api'
 import type { Booking, BookingIn, LinkProblem, ListName } from './api'
+import type { Conflict } from './conflicts'
 import { ago } from './format'
 import type { Rating } from './ratings'
+import Modal from './Modal'
 import ShareButton from './ShareButton'
 import { TIMES, clock, shortDate, when } from './time'
 
@@ -20,6 +22,8 @@ interface Props {
   onList: (list: ListName | null) => Promise<void>
   /** Save the booking to Events (and Google Calendar, if linked). Resolves to what was saved. */
   onBooked: (b: BookingIn) => Promise<Booking>
+  /** What a dinner at this time would overlap; ``ignore`` is the booking being moved. */
+  onCheck: (time: string, ignore?: Booking) => Promise<Conflict[]>
   /** Take a saved booking back off Events (and Google Calendar). */
   onUnbook: (id: string) => Promise<void>
   /** Save a reminder for when the date opens: on Google Calendar if connected, else a .ics file. */
@@ -34,11 +38,12 @@ interface Props {
  * your date isn't released yet, save a reminder for the minute it opens. We never show time
  * slots: those live only in Resy, and a made-up slot is worse than none.
  */
-export default function VenueCard({ v, rating, date, time, party, selected, onOpen, list, onList, onBooked, onUnbook, onRemind, onCredit, onReportLink }: Props) {
+export default function VenueCard({ v, rating, date, time, party, selected, onOpen, list, onList, onBooked, onCheck, onUnbook, onRemind, onCredit, onReportLink }: Props) {
   const [logging, setLogging] = useState(false) // choosing a different time for a saved booking
   const [saved, setSaved] = useState<Booking | null>(null)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
+  const [clash, setClash] = useState<{ at: string; replacing?: Booking; with: Conflict[] } | null>(null)
   const [reminded, setReminded] = useState<string | null>(null) // the date a reminder was saved for
   const [remindError, setRemindError] = useState<string | null>(null)
   const [at, setAt] = useState(time)
@@ -81,6 +86,19 @@ export default function VenueCard({ v, rating, date, time, party, selected, onOp
       setSaving(false)
     }
   }
+
+  /** Save, unless you already have something on then: ask first. */
+  const book = async (t: string, replacing?: Booking) => {
+    setSaving(true)
+    setClash(null)
+    const found = await onCheck(t, replacing)
+    if (found.length === 0) return save(t, replacing)
+    setSaving(false)
+    setClash({ at: t, replacing, with: found })
+  }
+
+  // A warning about a time that's no longer on screen would mislead.
+  useEffect(() => () => setClash(null), [date, time])
 
   const undo = async () => {
     if (!saved) return
@@ -143,10 +161,16 @@ export default function VenueCard({ v, rating, date, time, party, selected, onOp
                   </option>
                 ))}
               </select>
-              <button className="ghost" disabled={saving} onClick={() => save(at, saved)}>
+              <button className="ghost" disabled={saving} onClick={() => book(at, saved)}>
                 Save
               </button>
-              <button className="link" onClick={() => setLogging(false)}>
+              <button
+                className="link"
+                onClick={() => {
+                  setLogging(false)
+                  setClash(null)
+                }}
+              >
                 Cancel
               </button>
             </span>
@@ -202,7 +226,7 @@ export default function VenueCard({ v, rating, date, time, party, selected, onOp
               </a>
             ))
           )}
-          <button className="ghost" disabled={saving} onClick={() => save(time)}>
+          <button className="ghost" disabled={saving} onClick={() => book(time)}>
             {saving ? 'Saving…' : 'I booked it'}
           </button>
           <ShareButton what={{ venue: v.id, date, time, party }} title={v.name} />
@@ -210,11 +234,52 @@ export default function VenueCard({ v, rating, date, time, party, selected, onOp
           {saveError && <p className="error small">{saveError}</p>}
         </div>
       )}
+      {clash && (
+        // Has to be answered: closing it (Escape, a click outside) means don't save.
+        <Modal label="You already have plans then" onClose={() => setClash(null)}>
+          <div className="confirm">
+            <h2>You already have plans then</h2>
+            <p>
+              {v.name}, {shortDate(date)} at {clock(clash.at)} overlaps with:
+            </p>
+            <ClashList items={clash.with} />
+            <p className="muted small">Counting 2 hours for dinner.</p>
+            <div className="confirm-actions">
+              <button className="ghost" autoFocus onClick={() => setClash(null)}>
+                Don't save
+              </button>
+              <button
+                className="primary"
+                disabled={saving}
+                onClick={() => {
+                  setClash(null)
+                  void save(clash.at, clash.replacing)
+                }}
+              >
+                Save anyway
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
       {askCredit && !logging && !v.credit_waiting && (
         <CreditQuestion name={v.name} onCredit={onCredit} onDone={() => setAskCredit(false)} />
       )}
       {url && !logging && <LinkMark name={v.name} reported={v.link_reported} onReport={onReportLink} />}
     </li>
+  )
+}
+
+/** "Tennis, 6:30 PM – 8:30 PM", one per line. */
+export function ClashList({ items }: { items: Conflict[] }) {
+  return (
+    <ul>
+      {items.map((c, i) => (
+        <li key={i}>
+          {c.title}, {c.when}
+        </li>
+      ))}
+    </ul>
   )
 }
 

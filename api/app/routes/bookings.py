@@ -40,6 +40,12 @@ class BookingIn(BaseModel):
     add_to_calendar: bool = True
 
 
+class BookingChange(BaseModel):
+    date: date
+    time: time
+    party: int = Field(ge=1, le=40)
+
+
 class BookingOut(BaseModel):
     id: uuid.UUID
     venue_id: uuid.UUID | None
@@ -77,15 +83,18 @@ async def _mine(session: Session, user_id: int, booking_id: uuid.UUID) -> Bookin
     return b
 
 
+def _dinner(b: Booking) -> gc.Dinner:
+    return gc.Dinner(str(b.id), b.name, b.city, b.day, b.at, b.party, b.resy_url)
+
+
 async def _to_calendar(session: Session, http: Http, b: Booking) -> str | None:
     """Put the dinner on the owner's calendar if connected. Returns an error message or None."""
     if b.google_event_id or not gc.configured():
         return None
     if await session.get(GoogleToken, b.user_id) is None:
         return None
-    dinner = gc.Dinner(str(b.id), b.name, b.city, b.day, b.at, b.party, b.resy_url)
     try:
-        event, _ = await gc.add_event(session, http, b.user_id, dinner)
+        event, _ = await gc.add_event(session, http, b.user_id, _dinner(b))
     except gc.GoogleError as err:
         return str(err)
     b.google_event_id, b.google_link = event["id"], event.get("htmlLink")
@@ -148,6 +157,27 @@ async def add_booking_to_calendar(
         if err:
             raise HTTPException(status.HTTP_409_CONFLICT, err)
         return _out(b)
+
+
+@router.patch("/{booking_id}")
+async def change_booking(
+    booking_id: uuid.UUID, body: BookingChange, session: Session, http: Http, user: CurrentUser
+) -> BookingOut:
+    """Change our record and its calendar event. The reservation itself lives on Resy."""
+    calendar_error = None
+    async with session.begin():
+        b = await _mine(session, user.id, booking_id)
+        b.day = body.date
+        b.at = body.time.replace(second=0, microsecond=0, tzinfo=None)
+        b.party = body.party
+        if b.google_event_id and await session.get(GoogleToken, user.id) is not None:
+            try:
+                if not await gc.update_event(session, http, user.id, b.google_event_id, _dinner(b)):
+                    b.google_event_id = b.google_link = None  # so it can be added again
+                    calendar_error = "Saved here. It's no longer on your Google Calendar."
+            except gc.GoogleError as err:
+                calendar_error = f"Saved here, but not on Google Calendar: {err}"
+        return _out(b, calendar_error)
 
 
 @router.delete("/{booking_id}")

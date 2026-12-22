@@ -34,7 +34,7 @@ export default function AuthPage() {
         <h1>{creating ? 'Create your account' : 'Welcome back'}</h1>
         <p className="muted">
           {shared && 'Someone shared a restaurant with you. '}
-          {creating ? 'Your bookings and calendar stay yours.' : 'Sign in to Table for Two'}
+          {creating ? 'Your bookings and calendar stay yours.' : 'Sign in to Resy Booker'}
         </p>
         {creating && (
           <label>

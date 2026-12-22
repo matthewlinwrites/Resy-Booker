@@ -257,7 +257,7 @@ def event_body(e: Dinner | Opening) -> dict[str, Any]:
         key = e.key
     body: dict[str, Any] = {
         "summary": summary,
-        "description": "\n".join(lines) + "\n\nAdded by Table for Two.",
+        "description": "\n".join(lines) + "\n\nAdded by Resy Booker.",
         "start": {"dateTime": start.isoformat(), "timeZone": TZ},
         "end": {"dateTime": end.isoformat(), "timeZone": TZ},
         "reminders": {"useDefault": False, "overrides": reminders},
@@ -291,6 +291,27 @@ async def add_event(
     return r.json(), True
 
 
+async def update_event(
+    s: AsyncSession, http: httpx.AsyncClient, user_id: int, event_id: str, e: Dinner
+) -> bool:
+    """Bring an event we made in line with the booking. False: it's no longer on the calendar."""
+    token = await access_token(s, http, user_id)
+    # Only what a booking can change, so anything edited in Google Calendar itself is kept.
+    body = {
+        k: v for k, v in event_body(e).items() if k in ("summary", "description", "start", "end")
+    }
+    r = await http.patch(
+        f"{EVENTS_URL}/{event_id}", headers={"Authorization": f"Bearer {token}"}, json=body
+    )
+    if r.status_code in (404, 410) or (
+        r.status_code == 200 and r.json().get("status") == "cancelled"
+    ):
+        return False
+    if r.status_code != 200:
+        raise GoogleError(f"Google Calendar couldn't change the event ({r.status_code})")
+    return True
+
+
 async def delete_event(
     s: AsyncSession, http: httpx.AsyncClient, user_id: int, event_id: str
 ) -> None:
@@ -310,8 +331,8 @@ class CalendarItem:
     all_day: bool
     location: str | None
     html_link: str | None
-    kind: str | None  # "dinner" / "opening" when Table for Two made it, else None
-    busy: bool  # False for events marked "free" (transparent)
+    kind: str | None  # "dinner" / "opening" when Resy Booker made it, else None
+    busy: bool  # False for events marked "free" (transparent) or invitations you declined
 
 
 MAX_PAGES = 4  # 1000 events: more than any two-month window needs
@@ -326,6 +347,9 @@ def _item(e: dict[str, Any]) -> CalendarItem | None:
     if not s:
         return None
     t = end.get("dateTime") or end.get("date") or s
+    declined = any(
+        a.get("self") and a.get("responseStatus") == "declined" for a in e.get("attendees") or []
+    )
     private = (e.get("extendedProperties") or {}).get("private") or {}
     return CalendarItem(
         id=str(e["id"]),
@@ -336,7 +360,7 @@ def _item(e: dict[str, Any]) -> CalendarItem | None:
         location=e.get("location"),
         html_link=e.get("htmlLink"),
         kind=private.get("kind") if TAG in private else None,
-        busy=e.get("transparency") != "transparent",
+        busy=e.get("transparency") != "transparent" and not declined,
     )
 
 

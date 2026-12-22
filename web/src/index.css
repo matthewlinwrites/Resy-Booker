@@ -323,6 +323,7 @@ details.closed .card { opacity: 0.6; }
 .cal-now::before { content: ''; position: absolute; left: -5px; top: -6px; width: 10px; height: 10px; border-radius: 50%; background: var(--red); }
 .cal-ev { display: block; overflow: hidden; border-radius: 6px; padding: 3px 6px; font-size: 12px; line-height: 1.3;
   background: #e7ecf7; color: #23345e; border-left: 3px solid #5b7bd5; text-decoration: none; z-index: 1; }
+button.cal-ev { width: 100%; font-weight: inherit; text-align: left; cursor: pointer; align-content: start; }
 .cal-ev b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cal-ev span { display: block; opacity: 0.8; }
 .cal-ev:hover { filter: brightness(0.97); }
@@ -378,3 +379,22 @@ details.closed .card { opacity: 0.6; }
 .modal::backdrop { background: rgb(0 0 0 / 0.45); }
 .modal .detail { width: auto; min-height: 240px; border: none; padding: 0 24px 24px; overflow: visible; }
 .modal .detail header { position: sticky; top: 0; background: var(--panel); padding: 20px 0 8px; }
+
+/* You already have plans then */
+.ask.clash { background: #fff4e0; }
+.clash ul { margin: 0; padding-left: 18px; }
+.ask.clash ul li { display: list-item; list-style: disc; padding: 0; margin: 0; border: none; border-radius: 0; background: none; }
+/* A question in a pop-up that has to be answered (e.g. a clash with your plans) */
+.modal .confirm { padding: 24px; }
+.modal .confirm h2 { margin: 0 0 12px; font-size: 18px; line-height: 1.3; }
+.modal .confirm ul { margin: 8px 0; padding-left: 20px; }
+.modal .confirm-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+.modal .confirm-actions button { padding: 9px 16px; border-radius: 8px; font-size: 14px; }
+/* "Booked: …" above the results, in place of a clash warning about that same dinner */
+.ask.booked { background: #e8f5ec; border-color: #b9e0c6; color: #1f5f37; display: grid; gap: 4px; }
+
+/* A calendar event, opened */
+.event-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; margin: 16px 0; }
+.event-form label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+.event-form input, .event-form select { width: 100%; }
+button.danger { color: var(--red); border-color: var(--red); }

@@ -28,6 +28,9 @@ interface Props {
   onSelect: (id: string) => void
 }
 
+/** The selected pin: blue, which every common kind of color blindness still tells apart from the red buttons and gray pins. */
+const SELECTED = '#1a5fd0'
+
 function toGeoJSON(venues: Venue[], selectedId: string | null): FeatureCollection {
   return {
     type: 'FeatureCollection',
@@ -92,22 +95,25 @@ export default function MapView({ venues, region, selectedId, onSelect }: Props)
         id: 'venues-glow',
         type: 'circle',
         source: 'venues',
+        layout: { 'circle-sort-key': ['case', ['get', 'selected'], 1, 0] },
         paint: {
-          'circle-color': ['get', 'color'],
-          'circle-radius': ['case', ['get', 'selected'], 20, 11],
-          'circle-blur': 1,
-          'circle-opacity': 0.45,
+          'circle-color': ['case', ['get', 'selected'], SELECTED, ['get', 'color']],
+          'circle-radius': ['case', ['get', 'selected'], 28, 11],
+          'circle-blur': ['case', ['get', 'selected'], 0.6, 1],
+          'circle-opacity': ['case', ['get', 'selected'], 0.35, 0.45],
         },
       })
       map.addLayer({
         id: 'venues',
         type: 'circle',
         source: 'venues',
+        // The selected place sits on top, in blue, with a white ring.
+        layout: { 'circle-sort-key': ['case', ['get', 'selected'], 1, 0] },
         paint: {
-          'circle-color': ['get', 'color'],
-          'circle-radius': ['case', ['get', 'selected'], 8, 5],
-          'circle-stroke-color': ['case', ['get', 'selected'], '#1d1f24', '#ffffff'],
-          'circle-stroke-width': ['case', ['get', 'selected'], 2.5, 1],
+          'circle-color': ['case', ['get', 'selected'], SELECTED, ['get', 'color']],
+          'circle-radius': ['case', ['get', 'selected'], 11, 5],
+          'circle-stroke-color': '#ffffff',
+          'circle-stroke-width': ['case', ['get', 'selected'], 3.5, 1],
         },
       })
       setReady(true)

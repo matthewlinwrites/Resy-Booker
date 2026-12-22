@@ -25,6 +25,7 @@ import CreditReports from "./CreditReports";
 import Events from "./Events";
 import LinkReports from "./LinkReports";
 import MapView from "./MapView";
+import Modal from "./Modal";
 import MyPlaces from "./MyPlaces";
 import PlacePicker from "./PlacePicker";
 import ReviewQueue from "./ReviewQueue";
@@ -81,6 +82,8 @@ export default function App() {
   const [planB, setPlanB] = useState<Venue[]>([]);
   const [stats, setStats] = useState<Stats | null>(null);
   const [scope, setScope] = useState<Scope | null>(null);
+  // Opened from a tab without the map: shown in a pop-up, so you stay where you were.
+  const [popupId, setPopupId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(
     shared?.venue ?? null,
   );
@@ -212,10 +215,9 @@ export default function App() {
     loadMine();
   }, [loadMine, version]);
   const putMine = (venueId: string, list: ListName | null) =>
-    (list
-      ? api.putMyPlace(venueId, list)
-      : api.removeMyPlace(venueId)
-    ).then(loadMine);
+    (list ? api.putMyPlace(venueId, list) : api.removeMyPlace(venueId)).then(
+      loadMine,
+    );
 
   // Plan B: when few places can actually seat you, show the closest ones that can, by distance.
   // Never a place that is closed that day or not open at your time: a fallback must be bookable.
@@ -292,12 +294,8 @@ export default function App() {
         date={search.date}
         time={search.time}
         party={search.party}
-        selected={v.id === selectedId}
-        onOpen={() => {
-          setSelectedId(v.id);
-          setSearched(true);
-          setTab("find"); // the details sit beside the map
-        }}
+        selected={v.id === (tab === "find" ? selectedId : popupId)}
+        onOpen={() => (tab === "find" ? setSelectedId : setPopupId)(v.id)}
         list={mine.find((p) => p.venue.id === v.id)?.list}
         onList={(list) => putMine(v.id, list)}
         // Saved where you are: the card says so, and offers Wrong time? and Undo.
@@ -539,11 +537,13 @@ export default function App() {
                     aria-label="Cuisine"
                   >
                     <option value="">Any cuisine</option>
-                    {options?.cuisines.map((c) => (
-                      <option key={c.value} value={c.value}>
-                        {c.value}
-                      </option>
-                    ))}
+                    {[...(options?.cuisines ?? [])]
+                      .sort((a, b) => a.value.localeCompare(b.value))
+                      .map((c) => (
+                        <option key={c.value} value={c.value}>
+                          {c.value}
+                        </option>
+                      ))}
                   </select>
                   <select
                     value={refine.miles ?? 0}
@@ -686,6 +686,16 @@ export default function App() {
         </main>
       )}
 
+      {popupId && tab !== "find" && (
+        <Modal label="Restaurant details" onClose={() => setPopupId(null)}>
+          <VenueDetail
+            venueId={popupId}
+            isAdmin={isAdmin}
+            onClose={() => setPopupId(null)}
+            onChanged={refresh}
+          />
+        </Modal>
+      )}
       {tab === "places" && (
         <MyPlaces
           items={mine}
@@ -721,11 +731,7 @@ export default function App() {
           <LinkReports version={version} onChanged={refresh} />
           <ReviewQueue
             onChanged={refresh}
-            onOpenVenue={(id) => {
-              setSelectedId(id);
-              setSearched(true);
-              setTab("find");
-            }}
+            onOpenVenue={setPopupId}
           />
         </main>
       )}

@@ -19,7 +19,7 @@ make install     # Python + web deps
 make db          # Postgres 16 on localhost:5433
 make seed        # migrate + import Pearl's dataset through the job queue + place map pins
 make api         # API on http://localhost:8000 (docs at /docs)
-make web         # in a second terminal: UI on http://localhost:5173 (Vite picks the next free port if taken)
+make web         # in a second terminal: UI on http://localhost:5174
 make test        # unit + integration against Postgres
 ```
 
@@ -41,6 +41,45 @@ venues at a hand-entered city centre (no third-party geocoding calls) and the UI
 approximate.
 
 Or run everything in containers: `make up` (db + api + worker), then `make stats`.
+
+## Accounts
+
+Each person signs in with their own account, the same way as `~/travel-bot`: email and password
+(bcrypt-hashed), and a signed token valid for 24 hours that the web app sends with every request.
+Bookings and the Google Calendar connection belong to the account: two people using the same site
+never see each other's bookings or calendar. Set in `api/.env`:
+
+```bash
+JWT_SECRET=...        # any long random string: python -c "import secrets; print(secrets.token_urlsafe(48))"
+ALLOWED_EMAILS=       # optional, comma-separated; empty lets anyone register (fine on localhost only)
+```
+
+Bookings saved in a browser before accounts existed move to the account at first sign-in. The
+restaurant data and the Data tab's review queue stay shared (writes there still use the reviewer key).
+
+## Google Calendar (optional)
+
+Each person connects their own calendar on the **Upcoming** or **Calendar** tab. Once connected,
+**I booked it** puts the dinner on your Google Calendar (2 hours, reminder 2 hours before, with
+the Resy link to modify or cancel), **Remove** deletes it, **Remind me when it opens** adds a
+15-minute event at the moment Resy releases your date, and the **Calendar** tab shows your week.
+Without it, the same buttons download an `.ics` file.
+
+Setup, in `api/.env` (gitignored):
+
+```bash
+GOOGLE_CLIENT_ID=...            # OAuth client, type "Web application"
+GOOGLE_CLIENT_SECRET=...
+GOOGLE_REDIRECT_URI=http://localhost:8000/v1/google/callback
+GOOGLE_TOKEN_ENCRYPTION_KEY=... # python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
+
+In Google Cloud Console, add the redirect URI above to the client's **Authorized redirect URIs**,
+enable the Google Calendar API, and (while the app is in Testing) add each person's Google account
+as a test user. The app asks only for `calendar.events` (plus `openid email` to show which Google
+account is connected). Tokens are stored Fernet-encrypted, one row per account, and refreshed
+automatically. Events carry a private tag with the booking's id, so adding the same booking twice
+doesn't duplicate it.
 
 ## What Day 1 built
 

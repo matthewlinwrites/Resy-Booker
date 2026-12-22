@@ -1,0 +1,156 @@
+{
+ "checked_on": "2026-12-22",
+ "method": "llm",
+ "how": "Claude read the restaurant's own description of its food on its website; no booking platforms fetched.",
+ "venues": [
+  {
+   "name": "Protégé",
+   "url": "https://www.protegepaloalto.com/",
+   "facts": [
+    {
+     "field": "cuisine",
+     "value": {
+      "groups": [
+       "American"
+      ],
+      "tags": [
+       "american"
+      ]
+     },
+     "evidence": "Protégé is an upscale casual restaurant featuring New American cuisine"
+    }
+   ]
+  },
+  {
+   "name": "The Post",
+   "url": "https://www.thepostlosaltos.com/",
+   "facts": [
+    {
+     "field": "cuisine",
+     "value": {
+      "groups": [
+       "American"
+      ],
+      "tags": [
+       "american"
+      ]
+     },
+     "evidence": "Comfort-food restaurant & bar on Main Street in downtown Los Altos"
+    }
+   ]
+  },
+  {
+   "name": "7 Mile House Sports Bar & Grill",
+   "url": "https://7milehouse.com/",
+   "facts": [
+    {
+     "field": "cuisine",
+     "value": {
+      "groups": [
+       "American"
+      ],
+      "tags": [
+       "american"
+      ]
+     },
+     "evidence": "restaurant and sports bar in the San Francisco Peninsula"
+    }
+   ]
+  },
+  {
+   "name": "Aiso",
+   "url": "https://www.welcometoaiso.com/",
+   "facts": [
+    {
+     "field": "cuisine",
+     "value": {
+      "groups": [
+       "Vegetarian"
+      ],
+      "tags": [
+       "vegan"
+      ]
+     },
+     "evidence": "Aíso offers modern, plant-based dining ... featuring creative vegan dishes"
+    }
+   ]
+  },
+  {
+   "name": "Arcana",
+   "url": "http://www.arcanasf.com/",
+   "facts": [
+    {
+     "field": "cuisine",
+     "value": {
+      "groups": [
+       "Californian",
+       "Middle Eastern"
+      ],
+      "tags": [
+       "californian",
+       "persian"
+      ]
+     },
+     "evidence": "Natural wine and seasonal California cooking with Persian influences"
+    }
+   ]
+  },
+  {
+   "name": "Kantine",
+   "url": "http://www.kantinesf.com/",
+   "facts": [
+    {
+     "field": "cuisine",
+     "value": {
+      "groups": [
+       "Scandinavian",
+       "Brunch"
+      ],
+      "tags": [
+       "scandinavian",
+       "brunch"
+      ]
+     },
+     "evidence": "a Scandinavian-inspired eatery in San Francisco offering seasonal breakfast, brunch, and lunch"
+    }
+   ]
+  },
+  {
+   "name": "Maria Isabel",
+   "url": "https://www.mariaisabelsf.com/faq/",
+   "facts": [
+    {
+     "field": "cuisine",
+     "value": {
+      "groups": [
+       "Mexican"
+      ],
+      "tags": [
+       "mexican"
+      ]
+     },
+     "evidence": "coastal Mexican cuisine expressed through Northern California’s seasons"
+    }
+   ]
+  },
+  {
+   "name": "Red Window",
+   "url": "https://www.theredwindow.com/",
+   "facts": [
+    {
+     "field": "cuisine",
+     "value": {
+      "groups": [
+       "Spanish"
+      ],
+      "tags": [
+       "spanish",
+       "tapas"
+      ]
+     },
+     "evidence": "modern European cuisine blends the vibrant flavors of Spanish tapas, the rich traditions of Italian cui[sine]"
+    }
+   ]
+  }
+ ]
+}

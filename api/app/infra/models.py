@@ -3,18 +3,20 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime, time
 from typing import Any
 
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    Date,
     DateTime,
     Float,
     ForeignKey,
     Index,
     Integer,
     Text,
+    Time,
     UniqueConstraint,
     func,
     text,
@@ -202,3 +204,59 @@ class AuditLog(Base):
     entity_id: Mapped[str] = mapped_column(Text, nullable=False)
     diff: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, server_default="{}")
     at: Mapped[datetime] = _now_col()
+
+
+class User(Base):
+    """An account: email + bcrypt password hash, as in ~/travel-bot."""
+
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    email: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    hashed_password: Mapped[str] = mapped_column(Text, nullable=False)
+    display_name: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    created_at: Mapped[datetime] = _now_col()
+
+
+class GoogleToken(Base):
+    """A user's Google Calendar connection, one per account.
+
+    Tokens are Fernet-encrypted with settings.google_token_encryption_key; the database alone
+    can't be used to read or write anyone's calendar.
+    """
+
+    __tablename__ = "google_tokens"
+
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    access_token: Mapped[str] = mapped_column(Text, nullable=False)
+    refresh_token: Mapped[str] = mapped_column(Text, nullable=False)
+    token_expiry: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    scopes: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    email: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = _now_col()
+    updated_at: Mapped[datetime] = _now_col()
+
+
+class Booking(Base):
+    """A table someone booked on Resy and told us about. Private to the account that saved it."""
+
+    __tablename__ = "bookings"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    venue_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("venues.id", ondelete="SET NULL")
+    )
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    city: Mapped[str] = mapped_column(Text, nullable=False)
+    day: Mapped[date] = mapped_column(Date, nullable=False)
+    at: Mapped[time] = mapped_column(Time, nullable=False)
+    party: Mapped[int] = mapped_column(Integer, nullable=False)
+    resy_url: Mapped[str | None] = mapped_column(Text)
+    google_event_id: Mapped[str | None] = mapped_column(Text)
+    google_link: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = _now_col()

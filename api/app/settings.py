@@ -29,5 +29,23 @@ class Settings(BaseSettings):
     # so the Nominatim geocoder refuses to run unless this is set.
     geocoder_contact: str | None = None
 
+    # Google Calendar (optional). Create an OAuth client of type "Web application" in Google Cloud
+    # and add google_redirect_uri as an authorized redirect URI. The encryption key is a Fernet key:
+    # python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    google_redirect_uri: str = "http://localhost:8000/v1/google/callback"
+    google_token_encryption_key: str = ""
+    # Where the browser goes back to after connecting. Must match the port in web/vite.config.ts.
+    web_url: str = "http://localhost:5174"
+
+    # Accounts (as in ~/travel-bot): email + password, bcrypt, a signed token valid 24 hours.
+    # jwt_secret must be set for sign-in to work; any long random string.
+    jwt_secret: str = ""
+    access_token_hours: int = 24
+    # Who may create an account: comma-separated emails. Empty lets anyone register, which is
+    # only sensible on localhost.
+    allowed_emails: str = ""
+
 
 settings = Settings()

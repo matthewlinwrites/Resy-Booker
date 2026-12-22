@@ -29,7 +29,8 @@ TEST_URL = os.environ.get(
     "TEST_DATABASE_URL", "postgresql+asyncpg://resy:resy@localhost:5433/resy_booker_test"
 )
 TABLES = (
-    "venues, venue_external_ids, sources, claims, resolved_fields, discrepancies, jobs, audit_log"
+    "venues, venue_external_ids, sources, claims, resolved_fields, discrepancies, jobs, audit_log, "
+    "google_tokens, users, bookings"
 )
 
 

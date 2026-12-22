@@ -32,3 +32,50 @@ export function when(iso: string): string {
     timeZone: 'America/Los_Angeles',
   })
 }
+
+const LA = 'America/Los_Angeles'
+const LEAD_MINUTES = 30 // no point searching a table that starts in five minutes
+
+/** Today's date and minutes past midnight, in Pacific time (every venue here is Pacific). */
+function nowPacific(): { day: string; minutes: number } {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: LA,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date())
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '0'
+  return { day: `${get('year')}-${get('month')}-${get('day')}`, minutes: Number(get('hour')) * 60 + Number(get('minute')) }
+}
+
+function nextDay(d: string): string {
+  return new Date(Date.parse(`${d}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10)
+}
+
+/** Dining times you can still pick on a date: all of them, except earlier today. */
+export function timesFor(date: string): string[] {
+  const now = nowPacific()
+  if (date > now.day) return TIMES
+  if (date < now.day) return []
+  return TIMES.filter((t) => {
+    const [h, m] = t.split(':').map(Number)
+    return h * 60 + m >= now.minutes + LEAD_MINUTES
+  })
+}
+
+/** The first date with a time left: today, or tomorrow once tonight's last slot has passed. */
+export function firstDay(): string {
+  const today = nowPacific().day
+  return timesFor(today).length > 0 ? today : nextDay(today)
+}
+
+/** Pull a date and time forward so they are never in the past. */
+export function bookable(date: string, time: string): { date: string; time: string } {
+  const min = firstDay()
+  const d = date < min ? min : date
+  const times = timesFor(d)
+  return { date: d, time: times.includes(time) ? time : (times.find((t) => t > time) ?? times[0]) }
+}

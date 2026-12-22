@@ -1,0 +1,743 @@
+{
+ "checked_on": "2026-12-22",
+ "method": "llm",
+ "how": "Claude read the hours block and reservation policy on the restaurant's own website (homepage plus /reservations, /hours, /contact, /visit, /faq, /about); no booking platforms fetched. Dining or kitchen hours used where they differ from bar hours.",
+ "venues": [
+  {
+   "name": "Amelie San Francisco",
+   "url": "http://sfamelie.com/",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "Mo-Th 16:00-21:30; Fr-Su 14:00-21:30"
+     },
+     "evidence": "Open daily since 2006 | Monday to Thursday | 4 -11 pm | Kitchen open till 9.30 pm | Friday - Saturday- Sunday | 2 pm 11.55 pm | Kitchen open till 9.30 pm | Live music | Thursday to sunday | Happy Hour daily | from | 4 pm to 6 pm | Customized Flight of wine $13.00 | Cheese and Charcuterie Plate $26 |"
+    }
+   ]
+  },
+  {
+   "name": "Angie's Pizza",
+   "url": "http://Www.Angiespizzasf.com/",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "Su-Th 17:00-21:00; Fr-Sa 17:00-22:00"
+     },
+     "evidence": "Hours | SUN - THURS | 5PM-9PM | FRI - SAT | 5PM-10PM | 3228 16TH STREET, SAN FRANCISCO, CA, 94103 | Instagram | Book an Appointment | First Name | Last Name | Email | Phone | Event Date | Start Time | - Select - | 05:00 PM | 06:00 PM | 07:00 PM | 08:00 PM | End Time | - Select - | 06:00 PM | 07:00 P"
+    }
+   ]
+  },
+  {
+   "name": "Aracely Cafe",
+   "url": "http://www.aracelysf.com/",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "Mo-Su 08:00-15:00"
+     },
+     "evidence": "Hours | Mon 8am-3pm | Tue 8am-3pm | Wed 8am-3pm | Thu 8am-3pm | Fri 8am-3pm | Sat 8am-3pm | Sun 8am-3pm | Menus | weddings | Private Events | Team | Instagram | "
+    }
+   ]
+  },
+  {
+   "name": "Arcana",
+   "url": "http://www.arcanasf.com/",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "We 16:00-22:00; Th 16:00-24:00; Fr 16:00-01:30; Sa 14:00-01:30; Su 14:00-20:00; Mo-Tu off"
+     },
+     "evidence": "HOURS | Monday: CLOSED | Tuesday: CLOSED | Wednesday: 4 PM - 10 PM | Thursday: 4 PM - Midnight | Friday: 4 PM - 1:30AM | Saturday: 2 PM - 1:30AM | Sunday: 2 PM - 8 PM | OUR MENU At Arcana, the menu explores the intersection of California seasonality and Iranian flavor. Drawing from the abundance of "
+    }
+   ]
+  },
+  {
+   "name": "Barberio Osteria",
+   "url": "http://barberiosf.com/",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "Su,Mo,Th 17:30-21:00; Fr-Sa 17:30-21:30; Tu-We off"
+     },
+     "evidence": "HOURS | RESERVATIONS | 557 Valencia ST, San Francisco, CA 94110 | Sunday, Monday & Thursday | 5:30 - 9:00pm | ​ | Friday & Saturday | Dinner: 5:30 - 9:30pm | ​ | Tuesday & Wednesday Closed | Online | By Phone | (415) 874-9583 | GIFT CARDS | info@barberiosf.com | ©2023 by Barberio Osteria | bottom of"
+    }
+   ]
+  },
+  {
+   "name": "Benihana",
+   "url": "https://www.benihana.com/locations/cupertino/",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "Su-We 11:00-22:00; Th-Sa 11:00-23:00"
+     },
+     "evidence": "Hours | Restaurant | Holiday Hours: Dec 9 - Jan 2 | Sun - Thurs, 11:00am - 11:00pm | Fri - Sat, 11:00am -12:00am | Dining | Sun - Wed, 11:00am - 10:00pm | Thu - Sat, 11:00am - 11:00pm | Lunch | Mon - Fri, 11:00am - 3:00pm | Happy Hour | Mon - Fri, 3:00pm - 6:00pm | Take-Out & Delivery | Sun - Wed, 1"
+    }
+   ]
+  },
+  {
+   "name": "Benihana - San Francisco",
+   "url": "https://www.benihana.com/locations/san-francisco/",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "Su-Th 11:00-22:00; Fr-Sa 11:00-23:00"
+     },
+     "evidence": "Hours | Restaurant | Holiday Hours: Dec 9 - Jan 2 | Sun - Thurs, 11:00am - 11:00pm | Fri - Sat, 11:00am - 12:00am | Dining | Sun - Thu, 11:00am - 10:00pm | Fri - Sat, 11:00am - 11:00pm | Lunch | Mon - Sun, 11:00am - 3:00pm | Happy Hour | Mon - Fri, 3:00pm - 6:00pm | Take-Out & Delivery | Sun - Thu, "
+    }
+   ]
+  },
+  {
+   "name": "Big Finish Wine Tavern",
+   "url": "https://www.bigfinishsf.com/",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "Mo-Th 17:00-23:00; Fr 17:00-24:00; Sa 15:00-24:00; Su 15:00-21:00"
+     },
+     "evidence": "Hours | Monday — Thursday | 5:00PM — 11:00PM | Friday | 5:00PM — 12:00AM | Saturday | 3:00PM — 12:00AM | Sunday | 3:00PM — 9:00PM | Contact | bigfinish@bigfinishsf.com | (628) 867-4584 | "
+    }
+   ]
+  },
+  {
+   "name": "Buddy",
+   "url": "https://www.buddythebar.com",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "Mo-Sa 16:00-22:00; Su 16:00-21:00"
+     },
+     "evidence": "Hours | We’re open 7 days a week! | We will be closed on July 4th, 2026. | Monday @ilnasf pop-up from 4pm to 10pm | Tuesday-Saturday 4pm to 10pm | Sunday 4pm to 9pm | during business hours, feel free to stop by for bottles of wine to-go (at a discount!) | Reservations | book on | Resy | or | Doordas"
+    }
+   ]
+  },
+  {
+   "name": "Casaro Osteria",
+   "url": "https://www.casaroosteria.com/",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "Mo 12:00-21:45; Tu-We 17:00-21:45; Th 12:00-22:00; Fr 12:00-23:00; Sa 11:30-23:00; Su 11:30-22:00"
+     },
+     "evidence": "hours | 5:00 PM–9:45 PM | Thursday | 12:00 PM–10:00 PM | Friday | 12:00 PM–11:00 PM | Saturday | 11:30 AM–11:00 PM | Sunday | 11:30 AM–10:00 PM | Happy Hour · Monday, Thursday & Friday | 12:00 PM–4:00 PM | Find nearby parking | Buy a gift card | Nearby options include Union Street Plaza Garage at 20"
+    }
+   ]
+  },
+  {
+   "name": "Cavaña",
+   "url": "https://www.cavanasf.com/",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "Su-Th 16:00-23:00; Fr 16:00-24:00; Sa 14:00-24:00"
+     },
+     "evidence": "open now through December 30. | Reservations are recommended, and walk-ins are welcome. | BOOK A TABLE | Find us | 100 Channel st., 17th Floor, | San Francisco, CA 94158 | hola@cavanasf.com | (650) 677-8599 | Dinner & Drinks | BAR HOURS | Sunday - Thursday 4:00pm - 12:00am | Friday - 4:00pm - 1:00am"
+    }
+   ]
+  },
+  {
+   "name": "Charmaine’s",
+   "url": "https://www.properhotel.com/san-francisco/restaurants-bars/charmaines/",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "Su-Th 16:00-23:00; Fr-Sa 16:00-24:00"
+     },
+     "evidence": "Hours | Sun – Thu: 4pm – 11pm | Fri & Sat: 4pm – 12am | *Please note for all evening reservations, a minimum food & beverage spend of $50 per person is required for parties of 3 or more. There is no minimum spend for hotel guests required. | Restaurant Happenings | Explore Upcoming Calendar | Contac"
+    }
+   ]
+  },
+  {
+   "name": "Colibri Mexican Bistro",
+   "url": "https://www.colibrimexicanbistro.com",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "Mo-Th 11:30-21:00; Fr 11:30-22:00; Sa 10:30-22:00; Su 10:30-21:00"
+     },
+     "evidence": "Hours: | Monday to Thursday | 11:30am – 9pm | ‍ | Friday | 11:30am – 10:00pm | ‍ | Saturday | 10:30am – 10:00pm | ‍ | Sunday | 10:30am – 9pm | ‍ | Brunch Sat and Sun | 10:30am – 3pm | MENUS | HOURS & LOCATION | Reservations | Private DinING & CATERING | About US | Gift Cards | ORDER NOW | FAQs | Pre"
+    }
+   ]
+  },
+  {
+   "name": "Collina",
+   "url": "https://www.collinasf.com/",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "Su-Th 17:00-21:00; Fr-Sa 17:00-21:30"
+     },
+     "evidence": "Hours | Sun-Thurs 5:00pm-9:00pm | Fri-Sat 5:00pm-9:30pm | Contact | Phone (415) 775-1542 | for media inquiries, please reach out to: | info@collinasf.com | Menus | Reservations | Private Dining | Gift Card | Press | Join Our Team | EXPLORE COLLINA | CONNECT WITH US | 1550 Hyde Street | San Francisco"
+    }
+   ]
+  },
+  {
+   "name": "Delfina Restaurant",
+   "url": "https://www.delfinasf.com",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "Mo-Sa 17:15-22:00; Su 17:00-21:00"
+     },
+     "evidence": "Hours | Monday to Saturday, 5:15pm to 10pm Sunday, 5pm to 9pm | Reservations | Book a table on | OpenTable | or | call us | at (415) 552-4055 | Phone and email | Phone | : (415) 552-4055 | Email | : | delfinarestaurant@delfinasf.com | Private events and large parties | For private dining, buyouts, a"
+    }
+   ]
+  },
+  {
+   "name": "Dragon Well",
+   "url": "https://www.dragonwell.com/",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "We-Su 11:30-15:00,17:00-22:00; Mo-Tu off"
+     },
+     "evidence": "Open Menu | Close Menu | Mahjong | Menu | Contact | Order Online | Open Menu | Close Menu | Mahjong | Menu | Contact | Order Online | To make a reservation, place a takeout order, or contact us with any other questions: | Restaurant open Wednesday - Sunday | Lunch 11:30am – 3pm | Dinner 5pm – 10pm |"
+    }
+   ]
+  },
+  {
+   "name": "Firenze By Night",
+   "url": "http://www.firenzebynightsf.com",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "Su,We-Th 17:00-21:00; Fr-Sa 17:00-22:00; Mo-Tu off"
+     },
+     "evidence": "HOURS | 1429 Stockton Street | San Francisco, CA 94133 | ​ | Sunday, | Wednesday & Thursday | from 5-9pm | friday & saturday from 5-10pm | closed | Monday & | Tuesday | Hours & Location | Contact Us | CONTACT | For reservations calL (415) 392-8585 | or | book online | Connect | Follow us on | INSTAG"
+    }
+   ]
+  },
+  {
+   "name": "Flour + Water",
+   "url": "https://flourandwater.com",
+   "facts": [
+    {
+     "field": "release_rule",
+     "value": {
+      "type": "rolling",
+      "days_ahead": 28,
+      "time_local": "00:00:00"
+     },
+     "evidence": "Reservations are released 28 days in advance at midnight"
+    }
+   ]
+  },
+  {
+   "name": "Follow The Lore",
+   "url": "https://www.loretastingsalon.com/",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "Th-Sa 18:00-20:30; Su-We off"
+     },
+     "evidence": "HOURS | Thursday — Saturday | Seatings from 6:00 pm | Last seating 8:30 pm | LINKS | hello@followthelore.com | Privacy Policy | Instagram | Terms and Conditions | Reserve a table | Legal Notice | © 2025 Folklore. All rights reserved. | "
+    }
+   ]
+  },
+  {
+   "name": "Gary Danko",
+   "url": "http://www.garydanko.com/",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "Th-Mo 17:00-22:00; Tu-We off"
+     },
+     "evidence": "Hours | We accept reservations via OpenTable | Bar Hours: 5:00 p.m. to 10:00 p.m. | Table reservations are available between 5:00 p.m. and 10:00 p.m, Thursday - Monday. | We are closed Tuesdays and Wednesdays. | We are closed on the following holidays, and may adjust our weekly schedule: | July 4th,"
+    }
+   ]
+  },
+  {
+   "name": "HK Lounge Bistro",
+   "url": "http://www.hkloungebistro.com/",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "Mo,We-Fr 11:00-14:30,17:00-20:30; Sa-Su 10:00-14:30,17:00-20:30; Tu off"
+     },
+     "evidence": "Hours | 12/25/2026 | Lunch 10:00 am-2:30pm | Dinner 5:00pm - 8:30 pm | HK LOUNGE BISTRO | 1136 Folsom Street | San Francisco, CA 94103 | 415.668.8802 | OPERATING HOURS | Mon, Wed - Fri : 11:00 am.-2:30pm, 5:00pm - 8:30 pm | Sat - Sun : 10:00 am-2:30pm, 5:00pm - 8:30 pm | CLOSED EVERY TUESDAY | *beer"
+    }
+   ]
+  },
+  {
+   "name": "Harrington's Bar & Grill",
+   "url": "http://www.harringtonssf.com/",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "Mo,Fr 11:00-21:00; Tu-Th 11:00-22:00; Sa-Su off"
+     },
+     "evidence": "Hours | Monday & Friday | : | 11am – 9pm | Tuesday – Thursday | : | 11am – 10pm | Closed Saturdays & Sundays | Get Directions | Open in Apple Maps | Visit Us | 245 Front Street | San Francisco | , | CA | 94111 | (415) 236-0095 | info@harringtonssf.com | Reservations | Parties up to | 8 | , booked on"
+    }
+   ]
+  },
+  {
+   "name": "Heritage Restaurant & Bar",
+   "url": "http://www.heritagerestaurantbar.com/",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "We-Th 16:00-21:00; Fr-Sa 16:00-22:00; Su 16:00-21:00; Mo-Tu off"
+     },
+     "evidence": "Hours of Operation | Wednesday to Thursday | 4:00 PM | to | 10:00 PM | Friday to Saturday | 4:00 PM | to | 12:00 AM | Sunday | 4:00 PM | to | 10:00 PM | Kitchen Hours: | Wed, Thurs & Sun - open until 9pm | Fri & Sat - open until 10pm | Connect | Facebook | Instagram | © 2026 Heritage Restaurant & Ba"
+    }
+   ]
+  },
+  {
+   "name": "Hilda and Jesse",
+   "url": "http://www.hildaandjessesf.com/",
+   "facts": [
+    {
+     "field": "release_rule",
+     "value": {
+      "type": "rolling",
+      "days_ahead": 42,
+      "time_local": null,
+      "note": "6 weeks; release time not stated"
+     },
+     "evidence": "Reservations are available 6 weeks in advance"
+    }
+   ]
+  },
+  {
+   "name": "KAIYŌ",
+   "url": "https://kaiyosf.com",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "Tu-We 17:00-21:30; Th-Sa 17:00-22:00; Su-Mo off"
+     },
+     "evidence": "HOurs | Monday | Closed | Tuesday | 5:00 PM – 9:30 PM | Wednesday | 5:00 PM – 9:30PM | Thursday | 5:00 PM – 10:00PM | Friday | 5:00PM – 10:00PM | Saturday | 5:00PM – 10:00PM | Sunday | Closed | Kaiyo Rooftop | Twelve floors above, Kaiyō Rooftop Bar is a tropical oasis in the sky featuring a more cas"
+    }
+   ]
+  },
+  {
+   "name": "Kaiyō Handroll Bar",
+   "url": "https://www.kaiyohandrollbar.com/",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "Tu-Th 16:00-22:00; Fr-Sa 16:00-23:00; Su 16:00-21:00; Mo off"
+     },
+     "evidence": "Hours: | Tues-Wed: 4pm to 10pm | (Kitchen Closes at 10pm) | Thursday: 4pm to 10pm | (Kitchen Closes at 10pm) | Fri-Sat: 4pm to Midnight | (Kitchen Closes at 11pm) | Sun: 4pm to 9pm | (Kitchen Closes at 9pm) | Happy Hour: | Tues-Sun: 4pm to 6pm | Fri + Sat: 9:30pm to 11:30pm | Browse | Book a table |"
+    }
+   ]
+  },
+  {
+   "name": "Kantine",
+   "url": "http://www.kantinesf.com/",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "Tu-Fr 08:00-14:00; Sa-Su 09:00-15:00; Mo off"
+     },
+     "evidence": "Hours: | Tuesday to Friday 8am-2pm | Saturday and Sunday 9am-3pm | Closed Mondays. | No reservations needed. | Holiday 2026 Hours: | Closed 11/26 + 11/27 | Closed from 12/25 through 1/1 | ABOUT US | Newsletter Block | This newsletter signup form needs a storage option. Edit the block and enter a sto"
+    }
+   ]
+  },
+  {
+   "name": "Kin Khao",
+   "url": "http://kinkhao.com/",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "Su-Th 11:30-14:00,17:30-21:00; Fr-Sa 11:30-14:00,17:30-22:00"
+     },
+     "evidence": "Open Menu | Close Menu | About | Eat | Drink | Reservations | Cooking Thai | Supper Club | Gallery | Important Info | Open Menu | Close Menu | About | Eat | Drink | Reservations | Cooking Thai | Supper Club | Gallery | Important Info | Lunch Hours | Monday - sunday | 11:30am - 2pm | Dinner Hours | S"
+    }
+   ]
+  },
+  {
+   "name": "Left Door",
+   "url": "http://leftdoorsf.com/",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "Tu-Su 17:00-22:00; Mo off"
+     },
+     "evidence": "Hours | Kitchen closes nightly at 10pm | Tuesday–Wednesday | 5pm–11pm | Thursday | 5pm–12am | Friday–Saturday | 5pm–1am | Sunday | 5pm–11pm | Make a Reservation | (415) 295-2042 | hello@leftdoor.com | Good to Know | Before You | Come Upstairs. | 01 | What is Left Door? | Left Door is an intimate, vi"
+    }
+   ]
+  },
+  {
+   "name": "Maria Isabel",
+   "url": "https://www.mariaisabelsf.com/faq/",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "Tu-Sa 17:00-21:00; Su-Mo off"
+     },
+     "evidence": "hours? | We are open Tuesday through Saturday for dinner from 5:00 PM to 9:00 PM. | What should I know before arriving? | We recommend allowing extra time for parking and travel, particularly during busy dining hours. | Please arrive on time with your complete party, as we are unable to seat incompl"
+    }
+   ]
+  },
+  {
+   "name": "Moshi Moshi",
+   "url": "http://www.MoshiMoshiSF.com/",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "Mo-Fr 11:30-14:00,17:00-21:00; Sa 17:00-21:00; Su off"
+     },
+     "evidence": "Hours & Info | 2092 3rd Street | @18th Street | San Francisco CA 94107 | 415-861-8285 | LUNCH | Monday - Friday 11:30 am - 2:00 pm | Last seating 1:45 pm | Dining room closes 2:30 pm | DINNER | Monday-Saturday 5:00 pm-9:00 pm | Last seating 8:45 pm; | Dining room closes at 9:30 pm | © 2026 MoshiMosh"
+    }
+   ]
+  },
+  {
+   "name": "Movida",
+   "url": "http://movidalounge.com/",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "Mo-Th 17:00-20:45; Fr-Sa 17:00-22:30; Su off"
+     },
+     "evidence": "Hours | Mon - Thurs: 5PM – 9PM (Kitchen Closes 8:45PM) | Friday: 5PM - 11PM (Kitchen Closes 10:30PM) | Saturday: 5PM - 11:30PM (Kitchen Closes 10:30PM) | Movida Events | Noche de Guadalupe | Latin Nights | Shab Yalda | Midnight In Persia | New Year's Eve | Call 844-417-1683 | Reservations | Email Si"
+    }
+   ]
+  },
+  {
+   "name": "Napizza",
+   "url": "http://www.napizzasf.com/",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "Mo-Th 16:00-23:00; Fr-Sa 12:00-24:00; Su 12:00-22:00"
+     },
+     "evidence": "OPEN | Monday - Thursday : 04PM - 11PM | Friday - Saturday : 12PM - 12AM | Sunday : 12PM - 10PM | 3258 Scott Street, | San Francisco, CA 94123 | Tel: 415 525 4006 | Emails: Events: Napizzasf@gmail.com General: Info@naPizzaSf.com | © 2021 by ' | N | apizza | . | bottom of page | "
+    }
+   ]
+  },
+  {
+   "name": "Nari",
+   "url": "http://narisf.com/",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "Su-Th 17:30-21:00; Fr-Sa 17:30-21:30"
+     },
+     "evidence": "hours | WHAT ARE THE HOURS OF OPERATIONS AT NARI? | Nari is open for dinner service seven nights a week. On Sundays, Mondays, Tuesdays, Wednesdays and Thursdays we are open 5:30-9pm. On Fridays and Saturdays we are open 5:30 to 9:30pm. While we recommend reservations in the restaurant, our mezzanine"
+    }
+   ]
+  },
+  {
+   "name": "North Beach Restaurant",
+   "url": "https://www.northbeachrestaurant.com",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "Mo-We 17:00-22:00; Th,Su 11:30-22:00; Fr-Sa 11:30-23:00"
+     },
+     "evidence": "HOURS | Monday–Wednesday · 5–10 PM | Thursday & Sunday · 11:30 AM–10 PM | Friday & Saturday · 11:30 AM–11 PM | PARKING | Valet parking is no longer available. | Street parking and nearby public garages are available. | Find Nearby Parking | ↗ | Reserve a Table | Accessibility | Hospitality for every"
+    }
+   ]
+  },
+  {
+   "name": "Octavia",
+   "url": "http://www.octavia-sf.com/",
+   "facts": [
+    {
+     "field": "release_rule",
+     "value": {
+      "type": "rolling",
+      "days_ahead": 30,
+      "time_local": null,
+      "note": "release time not stated"
+     },
+     "evidence": "Reservations are released 30 calendar days in advance, and all availability is listed online"
+    }
+   ]
+  },
+  {
+   "name": "Old Skool Cafe",
+   "url": "https://www.oldskoolcafe.org/",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "We-Sa 17:00-21:00; Su-Tu off"
+     },
+     "evidence": "Hours | Dinner Service: Wednesday – Saturday | 5:00 PM – 9:00 PM | Live Music Nightly: 5:45 PM - 9:00 PM | Location | 1429 Mendell Street | San Francisco, CA 94124 | (415) 822-8531 | contact@oldskoolcafe.org | Parking | Limited free parking is available directly in front of our restaurant on Mendell"
+    }
+   ]
+  },
+  {
+   "name": "Otra",
+   "url": "https://www.otrasf.com",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "Mo-Su 17:00-22:00"
+     },
+     "evidence": "Open 7 Days a Week | 5pm - 10pm | ​ | Happy Hour | Sun - Wed 5pm - 6pm | Join | Thanks for submitting! | bottom of page | "
+    }
+   ]
+  },
+  {
+   "name": "Penny Roma",
+   "url": "https://pennyroma.com/",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "Mo-Sa 17:30-22:00; Su 17:30-21:00"
+     },
+     "evidence": "Hours | Monday-Saturday | 5:30-10pm | Sunday | 5:30-9pm | Reservations & walk-ins accepted | Location | 3000 20th Street | San Francisco CA, 94110 | Join our mailing list | Join our Wine Club | Gift Cards | Follow Us On Instagram | Contact | Reservations can be made through Resy. We kindly decline r"
+    },
+    {
+     "field": "release_rule",
+     "value": {
+      "type": "rolling",
+      "days_ahead": 28,
+      "time_local": null,
+      "note": "release time not stated"
+     },
+     "evidence": "Reservations can be made up to 28 days in advance via Resy"
+    }
+   ]
+  },
+  {
+   "name": "Piccino",
+   "url": "http://www.piccino.com/",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "We-Su 11:00-14:00,17:00-21:00; Mo-Tu off"
+     },
+     "evidence": "Hours | Dinner: | Wednesday — Sunday | 5:00pm — 9:00pm | Lunch: | Wednesday — Friday | 11:00am — 2:00pm | Brunch: | Saturday — Sunday | 11:00am — 2:00pm | Closed: | MONDAYS & TUESDAYS | Location | 1001 Minnesota St. | San Francisco, CA 94107 | Contact | General Inquiries: | info@piccino.com | (415) "
+    }
+   ]
+  },
+  {
+   "name": "Piglet & Co",
+   "url": "http://www.pigletandco.com/",
+   "facts": [
+    {
+     "field": "release_rule",
+     "value": {
+      "type": "rolling",
+      "days_ahead": 21,
+      "time_local": null,
+      "note": "release time not stated"
+     },
+     "evidence": "How far ahead should I book? | We accept bookings 21 days out"
+    }
+   ]
+  },
+  {
+   "name": "Poesia",
+   "url": "https://www.poesiasf.com/",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "Mo-Sa 17:00-21:30; Su 16:00-21:00"
+     },
+     "evidence": "Hours | Open 7 days a week | Monday – Saturday 5:00 PM – 9:30 PM | Sunday 4:00 PM – 9:00 PM | Happy Hour 5:00 – 6:30 PM | at the bar only | Contact | (415) 252-9325 | [email protected] | Reserve a table | (opens in a new tab) | Order takeout | (opens in a new tab) | Home | Menu | About | Private Eve"
+    }
+   ]
+  },
+  {
+   "name": "Precita Social",
+   "url": "https://precitasocial.com/",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "Tu-Su 17:00-21:00; Mo off"
+     },
+     "evidence": "Hours | Tuesday-Sunday 5pm - 9pm | Brunch coming soon! | See More | Reserve a Booking with Precita Social | Book Now | Reserve Now | Email Signup | Press | Jobs | Accessibility | Contact | Email Signup | powered by BentoBox | leave this field blank | Email Signup | Please, enter a valid first name |"
+    }
+   ]
+  },
+  {
+   "name": "Protégé",
+   "url": "https://www.protegepaloalto.com/",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "Tu-Sa 17:00-21:15; Su-Mo off"
+     },
+     "evidence": "HOURS | Tuesday thru Saturday: 5:00PM – 9:15PM | Closed on Sunday and Monday | LOCATION | 250 California Avenue | Palo Alto, CA 94306 | CONTACT | Protégé does not utilize phone service; to contact the restaurant directly, please email reservations@protegepaloalto.com. | Reservations | Gift Cards | C"
+    }
+   ]
+  },
+  {
+   "name": "Society Eatery & Lounge",
+   "url": "https://www.societylounge.net/",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "Su-Th 16:00-24:00; Fr-Sa 16:00-01:00"
+     },
+     "evidence": "Hours | Sun - Thu: 04PM - 12PM | ​​Fri - Sat: 04PM - 1AM | Privacy Policy | Accessibility Statement | Terms & Conditions | Refund Policy | bottom of page | "
+    }
+   ]
+  },
+  {
+   "name": "Song Wat",
+   "url": "https://songwat-sf.com",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "Mo-Su 11:00-14:00,17:00-21:00"
+     },
+     "evidence": "Hours | Join Us for a Meal. | Location | 312 Divisadero Street | San Francisco, CA, 94117 | Hours of Operation | Mon - Sun : | 11:00am - 2:00pm | 5:00pm - 9:00pm | What's Happening | Be the first to hear about special events, new dishes, and life at Song Wat | Email | * | Yes, subscribe me to your n"
+    }
+   ]
+  },
+  {
+   "name": "Sunset Cantina",
+   "url": "https://sunsetcantinasf.com/",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "Mo-We 12:00-21:00; Th-Fr 12:00-22:00; Sa 11:00-22:00; Su 11:00-21:00"
+     },
+     "evidence": "Hours | Mon-Wed 12-9pm | Thurs-Fri 12-10pm | Saturday 11am-10pm | Sunday 11am-9pm | Contact us | Call us at | (415)-571-8874 | Write us at | party@sunsetcantinasf.com | Order | Reserve | Parties | Catering | Jobs | "
+    }
+   ]
+  },
+  {
+   "name": "Suspiro",
+   "url": "https://suspirosj.com/",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "Mo-Th 11:30-22:00; Fr 11:30-23:00; Sa 10:30-23:00; Su 10:30-22:00"
+     },
+     "evidence": "hours. | This component will only work | on the published/exported site. Full documentation in Finsweet's | Attributes docs | . | AdDress: | 3060 Olsen Drive, Suite 20 | San Jose, California 95128 | ‍ | CONTACT FORM | Phone: | 408-703-3886 | Hours: | Monday to Thursday | 11:30am – 10:00pm | Friday |"
+    }
+   ]
+  },
+  {
+   "name": "The Post",
+   "url": "https://www.thepostlosaltos.com/",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "Mo,We-Th 11:30-21:00; Fr 11:30-22:00; Sa 11:00-21:00; Su 11:00-20:30; Tu off"
+     },
+     "evidence": "Hours | Mon 11:30am - 9pm | Wed 11:30am - 9pm | Thu 11:30am - 9pm | Fri 11:30am - 10pm | Sat 11am - 9pm | Sun 11am - 8:30pm | LOCATION | The Post | 395 Main Street | Los Altos, CA 94022 | PHONE | 650-935-2003 | EMAIL | Info@ThePostLosAltos.com | Reserve | Event Inquiry | "
+    }
+   ]
+  },
+  {
+   "name": "Top of the Mark",
+   "url": "http://www.topofthemark.com",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "Su-Th 16:00-23:00; Fr-Sa 15:00-00:30"
+     },
+     "evidence": "Hours of Operation & Location | Offering signature cocktails, delicious appetizers, live entertainment, | and endless views | Location | 999 California Street, | San Francisco, CA 94108 | Hours | Sunday - Thursday | 4:00 pm - 11:00 pm | Friday - Saturday | 3:00 pm - 12:30 am | ​ | (kitchen: 4:00 pm "
+    }
+   ]
+  },
+  {
+   "name": "Trattoria Contadina",
+   "url": "http://www.trattoriacontadina.com/",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "We-Su 17:00-21:00; Mo-Tu off"
+     },
+     "evidence": "HOURS | First seating 5pm-Last Seating 9pm | Wednesday - Sunday | Closed on Monday & Tuesday | SF LEGACY BUSINESS | Getting Here | Uber and Waymo are best - parking in the North Beach neighborhood can be challenging. | There is a public parking garage around the corner: Powell Street Garage. | We | "
+    }
+   ]
+  },
+  {
+   "name": "Ungrafted",
+   "url": "http://www.ungraftedsf.com/",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "Tu-We 12:00-20:00; Th-Sa 12:00-21:00; Su-Mo off"
+     },
+     "evidence": "HOURS | Tuesday & Wednesday | 12:00pm to 8:00pm | Thursday through Saturday | 12:00pm to 9:00pm | Happy Hour Daily 3:00pm to 5:00pm | Sunday & Monday - Closed | Retail Purchases/Indoor & Bar Dining | What’s Happening at Ungrafted | We are always working on and hosting interesting and unique experien"
+    }
+   ]
+  },
+  {
+   "name": "Whisper",
+   "url": "https://whisperfusion.com",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "Mo-Th 09:30-14:30,17:30-21:00; Fr 09:30-14:30,17:30-21:30; Sa 08:30-15:00,17:30-21:30; Su 08:30-15:00,17:30-21:00"
+     },
+     "evidence": "OPEN | Day | Brunch | Dinner | Mon–Thu | 9:30 AM–2:30 PM | 5:30 PM–9 PM | Fri | 9:30 AM–2:30 PM | 5:30 PM–9:30 PM | Sat | 8:30 AM–3 PM | 5:30 PM–9:30 PM | Sun | 8:30 AM–3 PM | 5:30 PM–9 PM | Our Menu | Our Dishes | Shoyu-Butter Corn Ribs | Tuscan Oil Dip | Gochujang Fried Chicken | Truffle Cream Oys"
+    }
+   ]
+  },
+  {
+   "name": "Zazil Cocina Mexicana",
+   "url": "https://zazilsantanarow.com/",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "Mo-Th 11:30-22:00; Fr 11:30-23:00; Sa 10:30-23:00; Su 10:30-22:00"
+     },
+     "evidence": "HOURS | Monday to Thursday | 11:30am – 10pm | Friday | 11:30am – 11:00pm | Saturday | 10:30am – 11:00pm | Sunday | 10:30am – 10pm | Brunch | Sat and Sun 10:30am – 2pm | Take Out/Delivery Orders | Catering Orders | Reservations | Zazil Gift Cards | Our Clients Love Us | “ | This is a very happening p"
+    }
+   ]
+  },
+  {
+   "name": "Zentarou Sushi and Sake Bar",
+   "url": "https://www.zentarousf.com/",
+   "facts": [
+    {
+     "field": "opening_hours",
+     "value": {
+      "osm": "Mo-Th 12:00-15:00,17:00-21:00; Fr 12:00-15:00,17:00-22:00; Sa 12:00-22:00; Su 12:00-21:00"
+     },
+     "evidence": "HOURS | Mon - Thu 12-3pm, 5-9pm | Fri 12-3pm, 5-10pm | Sat 12-10pm | Sun 12-9pm | SAN FRANCISCO | 1380 9th Ave. | San Francisco, CA 94122 | (659) 246 - 9635 | RESERVATIONS | ORDER ONLINE | Made by Clear Bounce Agency | "
+    }
+   ]
+  }
+ ]
+}

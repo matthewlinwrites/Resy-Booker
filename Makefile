@@ -4,7 +4,7 @@ export TEST_DATABASE_URL ?= postgresql+asyncpg://resy:resy@localhost:5433/resy_b
 
 WEB := cd web &&
 
-.PHONY: install db up down migrate seed geocode worker api web web-build test test-unit lint fmt typecheck stats
+.PHONY: install db up down migrate seed geocode worker api web web-build test test-unit test-web lint fmt typecheck stats
 
 install:        ## Install Python + web deps
 	$(API) uv sync
@@ -35,14 +35,18 @@ worker:
 api:
 	$(API) uv run uvicorn app.main:app --reload --port 8000
 
-web:            ## Frontend dev server on http://localhost:5173 (needs `make api`)
+web:            ## Frontend dev server on http://localhost:5174 (needs `make api`)
 	$(WEB) npm run dev
 
 web-build:
 	$(WEB) npm run build
 
-test:           ## Unit + integration (needs `make db`)
+test:           ## Unit + integration (needs `make db`), then the web unit tests
 	$(API) uv run pytest -q
+	$(WEB) npm test
+
+test-web:
+	$(WEB) npm test
 
 test-unit:
 	$(API) uv run pytest -q tests/unit

@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import type { Venue } from './api'
-import type { Booking } from './bookings'
-import { releaseReminder } from './bookings'
+import type { BookingIn } from './api'
 import type { Rating } from './ratings'
 import { TIMES, clock, shortDate, when } from './time'
 
@@ -13,7 +12,9 @@ interface Props {
   party: number
   selected: boolean
   onOpen: () => void
-  onBooked: (b: Omit<Booking, 'id'>) => void
+  onBooked: (b: BookingIn) => void
+  /** Save a reminder for when the date opens: on Google Calendar if connected, else a .ics file. */
+  onRemind: (opensAt: string, url: string | null) => Promise<'google' | 'file'>
 }
 
 /**
@@ -21,8 +22,10 @@ interface Props {
  * your date isn't released yet, save a reminder for the minute it opens. We never show time
  * slots: those live only in Resy, and a made-up slot is worse than none.
  */
-export default function VenueCard({ v, rating, date, time, party, selected, onOpen, onBooked }: Props) {
+export default function VenueCard({ v, rating, date, time, party, selected, onOpen, onBooked, onRemind }: Props) {
   const [logging, setLogging] = useState(false)
+  const [reminded, setReminded] = useState<string | null>(null) // the date a reminder was saved for
+  const [remindError, setRemindError] = useState<string | null>(null)
   const [at, setAt] = useState(time)
   const f = v.for_date
   const url = f?.book_url ?? null
@@ -57,7 +60,7 @@ export default function VenueCard({ v, rating, date, time, party, selected, onOp
       {notYet ? (
         <p className="status wait">{shortDate(date)} opens {when(f.opens_at!)}</p>
       ) : f?.bookable_now ? (
-        <p className="status ok">{shortDate(date)} is open for booking</p>
+        <p className="status ok">Resy has released {shortDate(date)}</p>
       ) : null}
 
       {logging ? (
@@ -72,7 +75,7 @@ export default function VenueCard({ v, rating, date, time, party, selected, onOp
           <button
             className="primary"
             onClick={() => {
-              onBooked({ venueId: v.id, name: v.name, city: v.city, date, time: at, party, resyUrl: url })
+              onBooked({ venue_id: v.id, name: v.name, city: v.city, date, time: at, party, resy_url: url })
               setLogging(false)
             }}
           >
@@ -85,19 +88,46 @@ export default function VenueCard({ v, rating, date, time, party, selected, onOp
       ) : (
         <div className="actions">
           {notYet ? (
-            <button className="primary" onClick={() => releaseReminder(v.name, f.opens_at!, date, url)}>
-              Remind me when it opens
-            </button>
-          ) : (
-            url && (
-              <a className="primary" href={url} target="_blank" rel="noreferrer">
-                See {shortDate(date)} times on Resy
-              </a>
+            reminded === date ? (
+              <span className="status ok">Reminder on your calendar</span>
+            ) : (
+              <button
+                className="primary"
+                onClick={() =>
+                  onRemind(f.opens_at!, url).then(
+                    (where) => {
+                      setRemindError(null)
+                      if (where === 'google') setReminded(date)
+                    },
+                    (e: Error) => setRemindError(`Couldn't add the reminder: ${e.message}`),
+                  )
+                }
+              >
+                Remind me when it opens
+              </button>
             )
+          ) : (
+            url &&
+            (url.includes('resy.com/cities/') ? (
+              <a
+                className="primary"
+                href={url}
+                target="_blank"
+                rel="noreferrer"
+                title={`Opens Resy on ${shortDate(date)} at ${clock(time)}, party of ${party}. This app can't see Resy's availability.`}
+              >
+                Check times on Resy
+              </a>
+            ) : (
+              <a className="primary" href={url} target="_blank" rel="noreferrer" title="Their Resy booking is on their own site">
+                Book on their website
+              </a>
+            ))
           )}
           <button className="link" onClick={() => setLogging(true)}>
             I booked it
           </button>
+          {remindError && <p className="error small">{remindError}</p>}
         </div>
       )}
     </li>

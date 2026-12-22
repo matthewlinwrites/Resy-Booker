@@ -86,3 +86,23 @@ def test_opens_at_monthly() -> None:
 def test_unknown_rule() -> None:
     assert booking_window({"type": "unknown"}, LA, at(2026, 12, 21)) is None
     assert opens_at({"type": "unknown"}, LA, date(2027, 1, 1)) is None
+
+
+def test_rolling_rule_without_a_release_time_gives_no_next_release_hour() -> None:
+    # Octavia: "released 30 calendar days in advance", no time given. Today's date has opened at
+    # some hour today, so the horizon is known; when tomorrow's batch drops is not, and isn't faked.
+    octavia = {"type": "rolling", "days_ahead": 30, "time_local": None}
+    w = booking_window(octavia, LA, at(2026, 12, 22, 8, 0))
+    assert w is not None and w.time_known is False
+    assert w.bookable_through == date(2027, 1, 21)
+    assert w.next_release_at is None and w.next_release_through is None
+    # A single date's opening uses midnight: the earliest it could have opened.
+    assert opens_at(octavia, LA, date(2027, 1, 21)) == at(2026, 12, 22, 0, 0)
+
+
+def test_rolling_rule_at_stated_midnight_is_a_known_time() -> None:
+    # Flour + Water: "released 28 days in advance at midnight".
+    fw = {"type": "rolling", "days_ahead": 28, "time_local": "00:00:00"}
+    w = booking_window(fw, LA, at(2026, 12, 22, 8, 0))
+    assert w is not None and w.time_known is True
+    assert w.bookable_through == date(2027, 1, 19)

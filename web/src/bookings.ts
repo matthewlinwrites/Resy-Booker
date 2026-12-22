@@ -1,34 +1,96 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { api, type Booking, type BookingIn } from './api'
 
-/** A reservation the diner made on Resy and told us about. Lives in this browser only. */
-export interface Booking {
+export type { Booking }
+
+/** Where bookings lived before accounts: this browser only. Moved to the account once, then cleared. */
+const LEGACY_KEY = 'tablefortwo.bookings'
+
+interface LegacyBooking {
   id: string
   venueId: string
   name: string
   city: string
-  date: string // YYYY-MM-DD
-  time: string // HH:MM, 24h
+  date: string
+  time: string
   party: number
   resyUrl: string | null
 }
 
-const KEY = 'tablefortwo.bookings'
-
-function load(): Booking[] {
+async function moveLegacyBookings(): Promise<boolean> {
+  let old: LegacyBooking[] = []
   try {
-    return JSON.parse(localStorage.getItem(KEY) ?? '[]') as Booking[]
+    old = JSON.parse(localStorage.getItem(LEGACY_KEY) ?? '[]') as LegacyBooking[]
   } catch {
-    return []
+    /* unreadable: nothing to move */
   }
+  if (old.length === 0) return false
+  // Sent with their old ids, so a second attempt (two tabs, a retry) can't duplicate them.
+  for (const b of old) {
+    await api.saveBooking({
+      id: b.id,
+      venue_id: b.venueId,
+      name: b.name,
+      city: b.city,
+      date: b.date,
+      time: b.time,
+      party: b.party,
+      resy_url: b.resyUrl,
+    })
+  }
+  localStorage.removeItem(LEGACY_KEY)
+  return true
 }
 
-export function useBookings(): [Booking[], (b: Omit<Booking, 'id'>) => void, (id: string) => void] {
-  const [items, setItems] = useState<Booking[]>(load)
-  useEffect(() => localStorage.setItem(KEY, JSON.stringify(items)), [items])
-  const add = (b: Omit<Booking, 'id'>) =>
-    setItems((xs) => [...xs, { ...b, id: crypto.randomUUID() }])
-  const remove = (id: string) => setItems((xs) => xs.filter((x) => x.id !== id))
-  return [items, add, remove]
+export interface BookingStore {
+  items: Booking[]
+  /** Saves to your account; the server also puts it on your Google Calendar if connected. */
+  add: (b: BookingIn) => Promise<Booking>
+  addToCalendar: (id: string) => Promise<Booking>
+  /** Removes it, and its Google Calendar event. Resolves to a calendar problem, if any. */
+  remove: (id: string) => Promise<string | null>
+  error: string | null
+}
+
+/** The signed-in person's bookings, kept on the server so they follow them to any device. */
+export function useBookings(): BookingStore {
+  const [items, setItems] = useState<Booking[]>([])
+  const [error, setError] = useState<string | null>(null)
+
+  const load = useCallback(() => {
+    api
+      .bookings()
+      .then((xs) => {
+        setItems(xs)
+        setError(null)
+      })
+      .catch((e: Error) => setError(e.message))
+  }, [])
+
+  useEffect(() => {
+    moveLegacyBookings()
+      .catch(() => false) // try again next visit; the old list is only cleared after it's sent
+      .finally(load)
+  }, [load])
+
+  const replace = (b: Booking) => setItems((xs) => [...xs.filter((x) => x.id !== b.id), b])
+
+  const add = async (b: BookingIn) => {
+    const saved = await api.saveBooking(b)
+    replace(saved)
+    return saved
+  }
+  const addToCalendar = async (id: string) => {
+    const saved = await api.bookingToCalendar(id)
+    replace(saved)
+    return saved
+  }
+  const remove = async (id: string) => {
+    const r = await api.deleteBooking(id)
+    setItems((xs) => xs.filter((x) => x.id !== id))
+    return r.calendar_error
+  }
+  return { items, add, addToCalendar, remove, error }
 }
 
 export function upcoming(items: Booking[], today: string): Booking[] {
@@ -87,7 +149,7 @@ export function bookingCalendar(b: Booking) {
   const title = `Dinner at ${b.name} (${b.party})`
   download(
     `${b.name}.ics`,
-    ics(b.id, pacific(b.date, b.time), 120, title, `${b.name}, ${b.city}. Booked on Resy.`, b.resyUrl ?? undefined),
+    ics(b.id, pacific(b.date, b.time), 120, title, `${b.name}, ${b.city}. Booked on Resy.`, b.resy_url ?? undefined),
   )
 }
 

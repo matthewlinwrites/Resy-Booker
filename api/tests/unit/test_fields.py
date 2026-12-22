@@ -68,3 +68,14 @@ def test_cuisine_comparable_is_hashable_and_ignores_raw_tags() -> None:
     a = comparable("cuisine", {"groups": ["Japanese"], "tags": ["sushi"]})
     b = comparable("cuisine", {"groups": ["Japanese"], "tags": ["japanese", "yakitori"]})
     assert a == b and hash(a) == hash(b)
+
+
+def test_resy_sf_short_code_is_the_same_page() -> None:
+    long = {"url": "https://resy.com/cities/san-francisco-ca/venues/pearl", "provider": "resy"}
+    legacy = {"url": "https://resy.com/cities/sf/pearl", "provider": "resy"}
+    short = {"url": "https://resy.com/cities/sf/venues/pearl/", "provider": "resy"}
+    key = comparable(FieldName.BOOKING_URL, long)
+    assert comparable(FieldName.BOOKING_URL, legacy) == key
+    assert comparable(FieldName.BOOKING_URL, short) == key
+    other = {"url": "https://resy.com/cities/sf/fw-pizzeria-north-beach", "provider": "resy"}
+    assert comparable(FieldName.BOOKING_URL, other) != key

@@ -12,7 +12,7 @@ from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_
 from app.domain.regions import get_regions
 from app.infra.db import make_engine, make_sessionmaker
 from app.infra.logging import configure_logging
-from app.routes import jobs, ops, stats, venues, verification
+from app.routes import auth, bookings, google, jobs, ops, stats, venues, verification
 from app.settings import settings
 
 log = structlog.get_logger()
@@ -71,6 +71,9 @@ def create_app() -> FastAPI:
     app.include_router(verification.router, prefix="/v1")
     app.include_router(jobs.router, prefix="/v1")
     app.include_router(stats.router, prefix="/v1")
+    app.include_router(google.router, prefix="/v1")
+    app.include_router(auth.router, prefix="/v1")
+    app.include_router(bookings.router, prefix="/v1")
 
     @app.get("/metrics", include_in_schema=False)
     async def metrics() -> Response:

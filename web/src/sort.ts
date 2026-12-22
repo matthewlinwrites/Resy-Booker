@@ -1,0 +1,24 @@
+import type { Venue } from './api'
+
+/**
+ * 0 open at your time · 1 hours unknown (or a holiday) · 2 open that day but not at your time ·
+ * 3 closed that day. Closed places fold away; fallbacks only ever show 0 and 1.
+ */
+export const rank = (v: Venue): 0 | 1 | 2 | 3 =>
+  v.for_date?.open_state === 'closed' ? 3 : v.for_date?.open_at_time === false ? 2 : v.for_date?.open_state === 'unknown' ? 1 : 0
+
+export type SortBy = 'distance' | 'rating'
+
+/**
+ * Comparator for result lists. Places that may seat you (open at your time, or hours unknown) come
+ * before places open that day but not at your time; within each, highest rated or nearest as
+ * chosen, nearest breaking ties. Known-open and unknown-hours share a tier on purpose: most
+ * venues have no hours yet, and splitting them made "Highest rated" look unsorted.
+ */
+export function compareVenues(sortBy: SortBy, stars: (v: Venue) => number) {
+  const miles = (v: Venue) => v.distance_miles ?? Infinity
+  return (a: Venue, b: Venue): number =>
+    Number(rank(a) >= 2) - Number(rank(b) >= 2) ||
+    (sortBy === 'rating' ? stars(b) - stars(a) : 0) ||
+    miles(a) - miles(b)
+}

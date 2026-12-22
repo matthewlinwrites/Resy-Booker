@@ -332,7 +332,7 @@ def _for_date(
     if url and url.value.get("provider") == "resy":
         u = str(url.value["url"])
         # Only resy.com pages take date/seats; a widget on the venue's own site is linked as is.
-        book = deep_link(u, Provider.RESY, d, seats) if "://resy.com/" in u else u
+        book = deep_link(u, Provider.RESY, d, seats, dining_time) if "://resy.com/" in u else u
     rule = fields.get("release_rule")
     # opens_at uses midnight when the release time is unknown: the date is open once its
     # release day has started, which is the earliest it could be.

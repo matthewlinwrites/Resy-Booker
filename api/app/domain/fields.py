@@ -7,6 +7,7 @@ TTLs and method ranks defined here.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import date, time, timedelta
 from enum import StrEnum
@@ -205,7 +206,14 @@ def comparable(field: FieldName | str, value: dict[str, Any]) -> tuple[tuple[str
     items = {k: v for k, v in value.items() if k != "note"}
     if FieldName(field) is FieldName.BOOKING_URL:
         items.pop("provider_venue_id", None)
-        items["url"] = str(items.get("url", "")).rstrip("/").lower()
+        url = str(items.get("url", "")).rstrip("/").lower()
+        # Resy's old San Francisco code: /cities/sf/<slug> and /cities/sf/venues/<slug> are the
+        # same page as /cities/san-francisco-ca/venues/<slug> (seen for Pearl, Prubechu, Flour +
+        # Water). Only SF: the other short codes aren't confirmed, so they still count as different.
+        url = re.sub(
+            r"resy\.com/cities/sf/(?:venues/)?", "resy.com/cities/san-francisco-ca/venues/", url
+        )
+        items["url"] = url
     if FieldName(field) is FieldName.CUISINE:
         # Sources agree if they put the venue in the same groups; their raw tags may differ.
         items = {"groups": sorted(items.get("groups", []))}

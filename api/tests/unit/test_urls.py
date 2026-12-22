@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, time
 
 from app.domain.fields import Provider
 from app.domain.urls import (
@@ -88,3 +88,14 @@ def test_deep_link_prefills_date_and_party() -> None:
         "https://resy.com/cities/new-york-ny/venues/kono", Provider.RESY, date(2027, 1, 18), 4
     )
     assert url == "https://resy.com/cities/new-york-ny/venues/kono?date=2027-01-18&seats=4"
+
+
+def test_deep_link_prefills_time_when_given() -> None:
+    url = deep_link(
+        "https://resy.com/cities/mountain-view-ca-ca/venues/sushi-adachi-mountain-view",
+        Provider.RESY,
+        date(2026, 12, 23),
+        2,
+        time(19, 0),
+    )
+    assert url.endswith("?date=2026-12-23&seats=2&time=1900")

@@ -27,14 +27,16 @@ from pathlib import Path
 from sqlalchemy import select
 
 from app.domain.city_centroids import centroid_for, nearest_city
-from app.domain.cuisine import groups_for, parse_tags
+from app.domain.cuisine import groups_for, parse_tags, tags_from_overture
 from app.domain.fields import FieldName, Method
+from app.domain.regions import city_in_regions, get_regions
 from app.domain.urls import canonicalize_booking_url
 from app.infra.db import make_engine, make_sessionmaker
 from app.infra.models import Venue, VenueExternalId
 from app.ingest.claims import add_claim, upsert_source
 from app.ingest.matching import Candidate, Decision, best_match, normalize_name
 from app.ingest.reconcile_job import reconcile_venue
+from app.settings import settings
 
 TZ = "America/Los_Angeles"
 
@@ -57,6 +59,7 @@ async def main(path: Path) -> None:
     rows = [r for r in csv.DictReader(path.open()) if r["provider"] == "resy"]
     engine = make_engine()
     sm = make_sessionmaker(engine)
+    regions = get_regions(settings.region)
     stats = {"rows": len(rows), "created": 0, "matched": 0, "claims": 0, "skipped": 0}
     try:
         async with sm() as s, s.begin():
@@ -90,6 +93,10 @@ async def main(path: Path) -> None:
                     city = raw_city if centroid_for(raw_city, TZ) else nearest_city(lat, lng)
                 else:
                     city = r["city"].strip() or "Bay Area"
+                if not city_in_regions(city, TZ, regions):
+                    # Outside the area we'd drive to (settings.region): e.g. Oakland, Marin.
+                    stats["outside_region"] = stats.get("outside_region", 0) + 1
+                    continue
                 geo_src = "overture" if (r.get("osm_id") or "").startswith("overture/") else "osm"
                 method = Method(r.get("method") or "regex")
                 evidence = (
@@ -187,9 +194,13 @@ async def main(path: Path) -> None:
                         source_ref=f"{path.name}:{r.get('osm_id') or r['name']}:{field}",
                     )
                     stats["claims"] += cid is not None
-                tags = parse_tags(r.get("cuisine") or "")
-                if tags and r.get("osm_id"):
-                    pid = r["osm_id"]
+                pid = r.get("osm_id") or ""
+                tags = (
+                    tags_from_overture(r.get("cuisine") or "")
+                    if pid.startswith("overture/")
+                    else parse_tags(r.get("cuisine") or "")
+                )
+                if tags and pid:
                     if pid.startswith("overture/"):
                         # Overture Maps Places: CDLA-Permissive-2.0, ids are GERS ids.
                         kind_, url_, lic = (
@@ -211,7 +222,11 @@ async def main(path: Path) -> None:
                         method=Method.IMPORT,
                         observed_at=observed,
                         confidence=0.6,
-                        evidence=f"OpenStreetMap cuisine={r['cuisine']}",
+                        evidence=(
+                            f"Overture category={r['cuisine']}"
+                            if kind_ == "overture"
+                            else f"OpenStreetMap cuisine={r['cuisine']}"
+                        ),
                         meta=meta,
                         actor="discover_booking_links",
                         source_ref=f"{path.name}:{r['osm_id']}:cuisine",

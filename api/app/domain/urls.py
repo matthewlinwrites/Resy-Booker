@@ -7,7 +7,7 @@ parsed, never requested (see the legal guardrails in BUILD_PLAN.md).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, time
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from app.domain.fields import Provider
@@ -122,10 +122,18 @@ def canonicalize_booking_url(url: str, today: date) -> CanonicalUrl | None:
     return CanonicalUrl(canonical, provider, venue_id, issues)
 
 
-def deep_link(canonical_url: str, provider: Provider, dining_date: date, party_size: int) -> str:
-    """Per-request deep link that pre-fills date and party size where the platform supports it."""
+def deep_link(
+    canonical_url: str,
+    provider: Provider,
+    dining_date: date,
+    party_size: int,
+    dining_time: time | None = None,
+) -> str:
+    """Per-request deep link that pre-fills date, party size and (Resy reads ``time=HHMM``, seen
+    on a venue page 2026-12-21) the dining time, where the platform supports it."""
     if provider is Provider.RESY:
-        return (
-            f"{canonical_url}?{urlencode({'date': dining_date.isoformat(), 'seats': party_size})}"
-        )
+        q: dict[str, str | int] = {"date": dining_date.isoformat(), "seats": party_size}
+        if dining_time is not None:
+            q["time"] = dining_time.strftime("%H%M")
+        return f"{canonical_url}?{urlencode(q)}"
     return canonical_url

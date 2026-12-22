@@ -84,3 +84,22 @@ def groups_for(tags: list[str]) -> list[str]:
         if g not in out:
             out.append(g)
     return out
+
+
+# Overture Places categories that name a cuisine but not in OSM's spelling.
+_OVERTURE_ALIASES = {
+    "southern_american": "southern",
+    "breakfast_and_brunch": "brunch",
+    "steakhouse": "steak_house",
+}
+
+
+def tags_from_overture(category: str) -> list[str]:
+    """OSM-style cuisine tags for an Overture category such as ``sushi_restaurant``.
+
+    Only categories that name a known cuisine count: ``cocktail_bar``, ``cafe`` or plain
+    ``restaurant`` say nothing about the food, so they give no tags.
+    """
+    tag = category.strip().lower().removesuffix("_restaurant")
+    tag = _OVERTURE_ALIASES.get(tag, tag)
+    return [tag] if tag in GROUPS else []

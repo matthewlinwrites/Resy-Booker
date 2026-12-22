@@ -7,7 +7,9 @@ const api = process.env.API_URL ?? 'http://localhost:8000'
 export default defineConfig({
   plugins: [react()],
   server: {
-    port: 5173,
+    // Fixed: the API sends the browser back here after Google sign-in (web_url in api/app/settings.py).
+    port: 5174,
+    strictPort: true,
     proxy: { '/v1': api, '/readyz': api },
   },
   preview: { proxy: { '/v1': api, '/readyz': api } },

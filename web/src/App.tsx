@@ -1,16 +1,20 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, type Filters, type Scope, type Stats, type Venue, type VenueFilters } from './api'
 import AddVenue from './AddVenue'
-import { bookingCalendar, upcoming, useBookings } from './bookings'
+import { bookingCalendar, releaseReminder, upcoming, useBookings, type Booking } from './bookings'
+import { useAuth } from './auth'
+import { useGoogle } from './google'
+import CalendarView from './CalendarView'
 import MapView from './MapView'
 import ReviewQueue from './ReviewQueue'
 import VenueCard from './VenueCard'
 import VenueDetail from './VenueDetail'
 import { useReviewer } from './reviewer'
+import { compareVenues, rank } from './sort'
 import { ratingsEnabled, useRatings } from './ratings'
-import { TIMES, clock, isoDay, shortDate } from './time'
+import { bookable, clock, firstDay, isoDay, shortDate, timesFor } from './time'
 
-type Tab = 'find' | 'upcoming' | 'data'
+type Tab = 'find' | 'upcoming' | 'calendar' | 'data'
 
 /** The three questions every search starts with. Everything else is a filter on the results. */
 interface Search {
@@ -27,6 +31,7 @@ interface Refine {
   credit?: boolean
   walkIns?: boolean
   stars?: number
+  sort?: 'distance' | 'rating'
 }
 
 function useDebounced<T>(value: T, ms: number): T {
@@ -50,14 +55,15 @@ export default function App() {
   const [refine, setRefine] = useState<Refine>({})
   const [options, setOptions] = useState<Filters | null>(null)
   const [venues, setVenues] = useState<Venue[]>([])
-  const [total, setTotal] = useState(0)
   const [planB, setPlanB] = useState<Venue[]>([])
   const [stats, setStats] = useState<Stats | null>(null)
   const [scope, setScope] = useState<Scope | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [reviewer, setReviewer] = useReviewer()
-  const [bookings, addBooking, removeBooking] = useBookings()
+  const bookings = useBookings()
+  const google = useGoogle()
+  const { user, logout } = useAuth()
   const [version, setVersion] = useState(0) // bump to refetch after a write
   const name = useDebounced(refine.name ?? '', 200)
   const refresh = useCallback(() => setVersion((n) => n + 1), [])
@@ -96,7 +102,6 @@ export default function App() {
       .then((page) => {
         if (stale) return
         setVenues(page.items)
-        setTotal(page.total)
         setError(null)
       })
       .catch((err) => !stale && setError(`Can't reach the API (is \`make api\` running?): ${err.message}`))
@@ -105,9 +110,11 @@ export default function App() {
     }
   }, [searched, query, version])
 
-  // Plan B: when there are few matches, show the closest alternatives, ranked by distance.
+  // Plan B: when few places can actually seat you, show the closest ones that can, by distance.
+  // Never a place that is closed that day or not open at your time: a fallback must be bookable.
+  const seatable = venues.filter((v) => rank(v) < 2).length
   useEffect(() => {
-    if (!searched || total >= 3) {
+    if (!searched || seatable >= 3) {
       setPlanB([])
       return
     }
@@ -117,28 +124,38 @@ export default function App() {
       .then((page) => {
         if (stale) return
         const shown = new Set(venues.map((v) => v.id))
-        setPlanB(page.items.filter((v) => !shown.has(v.id)).slice(0, 5))
+        setPlanB(page.items.filter((v) => !shown.has(v.id) && rank(v) < 2).slice(0, 5))
       })
       .catch(() => {})
     return () => {
       stale = true
     }
-  }, [searched, total, venues, query])
+  }, [searched, seatable, venues, query])
 
-  // Places we know are closed that day go to the bottom, folded away; open-at-your-time first.
-  const rank = (v: Venue) =>
-    v.for_date?.open_state === 'closed' ? 3 : v.for_date?.open_at_time === false ? 2 : v.for_date?.open_state === 'unknown' ? 1 : 0
   const ratings = useRatings([...venues, ...planB])
   const starsOk = (v: Venue) => !refine.stars || (ratings[v.id]?.stars ?? 0) >= refine.stars
-  const open = venues
-    .filter((v) => rank(v) < 3 && starsOk(v))
-    .sort((a, b) => Math.min(rank(a), 2) - Math.min(rank(b), 2))
+  const stars = (v: Venue) => ratings[v.id]?.stars ?? 0
+  const byRating = refine.sort === 'rating'
+  const order = compareVenues(refine.sort ?? 'distance', stars)
+  const open = venues.filter((v) => rank(v) < 3 && starsOk(v)).sort(order)
   const closed = venues.filter((v) => rank(v) === 3 && starsOk(v))
-  const backup = planB.filter(starsOk)
+  const backup = planB.filter(starsOk).sort(order)
+  const place = refine.miles ? `within ${refine.miles} mi of ${search.where}` : `in ${search.where}`
   const anyRating = Object.values(ratings).some(Boolean)
   const today = isoDay(0)
-  const next = upcoming(bookings, today)
+  const next = upcoming(bookings.items, today)
   const openIssues = Object.values(stats?.discrepancies_open ?? {}).reduce((a, b) => a + b, 0)
+  const addToGoogle = (b: Booking) =>
+    bookings
+      .addToCalendar(b.id)
+      .catch((e: Error) => google.setNotice(`Couldn't add ${b.name} to Google Calendar: ${e.message}`))
+
+  const removeBooking = (b: Booking) =>
+    bookings
+      .remove(b.id)
+      .then((calendarError) => calendarError && google.setNotice(calendarError))
+      .catch((e: Error) => google.setNotice(`Couldn't remove ${b.name}: ${e.message}`))
+
   const card = (v: Venue) => (
     <VenueCard
       key={v.id}
@@ -150,9 +167,17 @@ export default function App() {
       selected={v.id === selectedId}
       onOpen={() => setSelectedId(v.id)}
       onBooked={(b) => {
-        addBooking(b)
         setTab('upcoming')
+        bookings
+          .add(b)
+          .then((saved) => saved.calendar_error && google.setNotice(`Saved, but not on Google Calendar: ${saved.calendar_error}`))
+          .catch((e: Error) => google.setNotice(`Couldn't save ${b.name}: ${e.message}`))
       }}
+      onRemind={(opensAt, url) =>
+        google.connected
+          ? google.addOpening(v.name, search.date, opensAt, url, v.id).then(() => 'google' as const)
+          : (releaseReminder(v.name, opensAt, search.date, url), Promise.resolve('file' as const))
+      }
     />
   )
 
@@ -161,6 +186,7 @@ export default function App() {
       className={`searchbar ${searched ? 'compact' : ''}`}
       onSubmit={(e) => {
         e.preventDefault()
+        setSearch({ ...search, ...bookable(search.date, search.time) }) // the page may have sat open
         setSearched(true)
       }}
     >
@@ -177,15 +203,15 @@ export default function App() {
         <input
           type="date"
           value={search.date}
-          min={today}
+          min={firstDay()}
           required
-          onChange={(e) => setSearch({ ...search, date: e.target.value })}
+          onChange={(e) => e.target.value && setSearch({ ...search, ...bookable(e.target.value, search.time) })}
         />
       </label>
       <label>
         <span>Time</span>
         <select value={search.time} onChange={(e) => setSearch({ ...search, time: e.target.value })}>
-          {TIMES.map((t) => (
+          {timesFor(search.date).map((t) => (
             <option key={t} value={t}>
               {clock(t)}
             </option>
@@ -223,10 +249,19 @@ export default function App() {
           <button className={tab === 'upcoming' ? 'active' : ''} onClick={() => setTab('upcoming')}>
             Upcoming {next.length > 0 && <span className="count ok">{next.length}</span>}
           </button>
+          <button className={tab === 'calendar' ? 'active' : ''} onClick={() => setTab('calendar')}>
+            Calendar
+          </button>
           <button className={tab === 'data' ? 'active' : ''} onClick={() => setTab('data')}>
             Data {openIssues > 0 && <span className="count">{openIssues}</span>}
           </button>
         </nav>
+        <div className="who muted small">
+          {user?.display_name || user?.email} ·{' '}
+          <button className="link" onClick={logout}>
+            Sign out
+          </button>
+        </div>
         {tab === 'data' && (
           <div className="reviewer">
             <input
@@ -284,6 +319,14 @@ export default function App() {
                   <option value={4.5}>4.5+ stars</option>
                 </select>
               )}
+              <select
+                value={refine.sort ?? 'distance'}
+                onChange={(e) => setRefine({ ...refine, sort: e.target.value as Refine['sort'] })}
+                aria-label="Sort"
+              >
+                <option value="distance">Nearest first</option>
+                {ratingsEnabled && <option value="rating">Highest rated</option>}
+              </select>
               <input
                 type="search"
                 placeholder="Restaurant name"
@@ -305,9 +348,18 @@ export default function App() {
               </button>
             </div>
             {error && <p className="error">{error}</p>}
-            <p className="muted small">
-              {open.length} {open.length === 1 ? 'place' : 'places'} for {search.party} · {shortDate(search.date)}, {clock(search.time)}
-            </p>
+            {open.length > 0 ? (
+              <p className="muted small">
+                {open.length} {open.length === 1 ? 'place' : 'places'} {place} · {shortDate(search.date)}, {clock(search.time)} ·{' '}
+                {search.party} {search.party === 1 ? 'person' : 'people'} ·{' '}
+                {byRating ? 'highest Google rating first' : `nearest to ${search.where} center first`}
+              </p>
+            ) : (
+              <p className="empty">
+                Nothing {place} at {clock(search.time)} on {shortDate(search.date)}
+                {backup.length > 0 ? ', but these are close.' : '. Try another time or a wider distance.'}
+              </p>
+            )}
             <ul className="results">{open.map(card)}</ul>
             {closed.length > 0 && (
               <details className="closed">
@@ -319,7 +371,7 @@ export default function App() {
             )}
             {backup.length > 0 && (
               <>
-                <h3 className="planb">{total === 0 ? 'Nothing here. Closest options' : 'Also close by'}</h3>
+                {open.length > 0 && <h3 className="planb">Also close by</h3>}
                 <ul className="results">{backup.map(card)}</ul>
               </>
             )}
@@ -355,7 +407,34 @@ export default function App() {
 
       {tab === 'upcoming' && (
         <main className="upcoming">
-          <h2>Upcoming</h2>
+          <div className="upcoming-head">
+            <h2>Upcoming</h2>
+            <div className="gcal muted small">
+              {google.status?.connected ? (
+                <>
+                  Google Calendar: connected{google.status.email ? ` as ${google.status.email}` : ''} ·{' '}
+                  <button className="link" onClick={google.disconnect}>
+                    Disconnect
+                  </button>
+                </>
+              ) : google.status?.configured ? (
+                <button className="ghost" onClick={google.connect}>
+                  Connect Google Calendar
+                </button>
+              ) : google.status ? (
+                <>Google Calendar isn't set up on the server yet (see README).</>
+              ) : null}
+            </div>
+          </div>
+          {bookings.error && <p className="error">{bookings.error}</p>}
+          {google.notice && (
+            <p className="notice small" role="status">
+              {google.notice}{' '}
+              <button className="link" onClick={() => google.setNotice(null)}>
+                Dismiss
+              </button>
+            </p>
+          )}
           {next.length === 0 && (
             <p className="muted">
               Nothing yet. After you book on Resy, tap <b>I booked it</b> on the restaurant to keep it here.
@@ -372,21 +451,37 @@ export default function App() {
                   </span>
                 </div>
                 <div className="actions">
-                  <button className="primary" onClick={() => bookingCalendar(b)}>
-                    Add to calendar
-                  </button>
-                  {b.resyUrl && (
-                    <a className="ghost" href={b.resyUrl} target="_blank" rel="noreferrer">
+                  {b.google_event_id ? (
+                    <a className="ghost" href={b.google_link ?? undefined} target="_blank" rel="noreferrer">
+                      ✓ In Google Calendar
+                    </a>
+                  ) : google.connected ? (
+                    <button className="primary" onClick={() => addToGoogle(b)}>
+                      Add to Google Calendar
+                    </button>
+                  ) : (
+                    <button className="primary" onClick={() => bookingCalendar(b)}>
+                      Add to calendar
+                    </button>
+                  )}
+                  {b.resy_url && (
+                    <a className="ghost" href={b.resy_url} target="_blank" rel="noreferrer">
                       Modify or cancel on Resy
                     </a>
                   )}
-                  <button className="link" onClick={() => removeBooking(b.id)}>
+                  <button className="link" onClick={() => removeBooking(b)}>
                     Remove
                   </button>
                 </div>
               </li>
             ))}
           </ul>
+        </main>
+      )}
+
+      {tab === 'calendar' && (
+        <main className="calendar">
+          <CalendarView google={google} bookings={bookings.items} />
         </main>
       )}
 

@@ -144,6 +144,7 @@ class OpenOn:
     hours: str | None  # "11:30 AM–1:45 PM, 5:30 PM–9 PM"
     reason: str  # one line for the diner
     holiday: str | None
+    closed_that_date: bool = False  # the restaurant named this very date
 
 
 def open_on(value: dict[str, object] | None, d: date, at: time | None = None) -> OpenOn:
@@ -154,12 +155,12 @@ def open_on(value: dict[str, object] | None, d: date, at: time | None = None) ->
     raw = value.get("closed_dates")
     closed_dates = {str(x) for x in raw} if isinstance(raw, list) else set()
     if d.isoformat() in closed_dates:
-        return OpenOn("closed", False, None, f"Closed {d:%b} {d.day}", hol)
+        return OpenOn("closed", False, None, f"Closed {d:%b} {d.day}", hol, True)
     h = parse(str(value.get("osm") or ""))
     if h is None:
         return OpenOn("unknown", None, None, "Hours not known", hol)
     if hol and h.holidays_closed:
-        return OpenOn("closed", False, None, f"Closed on holidays ({hol})", hol)
+        return OpenOn("closed", False, None, f"Closed on holidays ({hol})", hol, True)
     spans = h.week[d.weekday()]
     # Late-night spans from the previous day spill into this one; they don't make it "open".
     if spans == []:

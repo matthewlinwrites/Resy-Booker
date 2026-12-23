@@ -64,6 +64,10 @@ emails aren't verified at sign-up.
 **My places.** Two private lists per account: *Want to try* and *Been*. A restaurant is on one or the
 other, so marking it *Been* takes it off *Want to try*.
 
+**Opening hours.** Only places open at the chosen date and time are listed as results. Hours come live from
+Google (never stored), including holidays in the next seven days; our own record is the fallback. Places
+whose hours nobody can confirm are listed separately, and closed ones fold away.
+
 **Clashes.** If your date and time overlap a dinner you've saved, or a busy event on your connected
 Google Calendar, the results say so and *I booked it* asks before saving. Dinner counts as two hours.
 
@@ -91,6 +95,22 @@ restaurant data is shared. Corrections and the review queue need an admin:
 
 ```bash
 ADMIN_EMAILS=you@example.com   # comma-separated; register these accounts before sharing the site
+```
+
+## Production database
+
+Production has its own Postgres container, separate from dev: `docker-compose.prod.yml`, container
+`resy-booker-prod-db` on `127.0.0.1:5434` (never exposed publicly), its own data volume, and a
+generated password in `.env.prod` (gitignored). Every `prod-*` target reads `.env.prod`, so none can
+touch the dev database.
+
+```bash
+make prod-db             # start it
+make prod-migrate        # bring its schema up to date
+make prod-copy-from-dev  # one-time copy of dev; refuses if prod already has accounts (FORCE=1 to replace)
+make prod-backup         # dated dump into backups/ (gitignored)
+make prod-api            # API against prod on 127.0.0.1:8010, for the Cloudflare tunnel
+make prod-worker         # background worker against prod
 ```
 
 ## Google Calendar (optional)

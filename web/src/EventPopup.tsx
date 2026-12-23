@@ -6,7 +6,7 @@ import { eventsOn, findConflicts, type Conflict } from "./conflicts";
 import type { Google } from "./google";
 import Modal from "./Modal";
 import ShareButton from "./ShareButton";
-import { TIMES, clock, isoDay, shortDate, timesFor } from "./time";
+import { TIMES, clock, isoDay, mealAt, shortDate, timesFor } from "./time";
 import { ClashList } from "./VenueCard";
 
 /** What was clicked: a dinner saved here, or anything else on the calendar. */
@@ -24,7 +24,7 @@ interface Props {
 export default function EventPopup(props: Props) {
   const { opened, onClose } = props;
   const label =
-    "booking" in opened ? `Dinner at ${opened.booking.name}` : opened.item.summary;
+    "booking" in opened ? `${mealAt(opened.booking.time)} at ${opened.booking.name}` : opened.item.summary;
   return (
     <Modal label={label} onClose={onClose}>
       <div className="confirm">
@@ -33,6 +33,10 @@ export default function EventPopup(props: Props) {
         ) : (
           <OtherEvent {...props} it={opened.item} />
         )}
+        {/* Last, so the first field gets the focus; CSS puts it top right. */}
+        <button className="ghost close" onClick={onClose} aria-label="Close">
+          ✕
+        </button>
       </div>
     </Modal>
   );
@@ -51,13 +55,17 @@ function RemoveButton({
   const [sure, setSure] = useState(false);
   if (!sure)
     return (
-      <button className="ghost" disabled={busy} onClick={() => setSure(true)}>
+      <button
+        className="primary"
+        disabled={busy}
+        onClick={() => setSure(true)}
+      >
         {label}
       </button>
     );
   return (
     <>
-      <button className="ghost danger" disabled={busy} onClick={onRemove}>
+      <button className="primary" disabled={busy} onClick={onRemove}>
         Yes, remove it
       </button>
       <button className="ghost" disabled={busy} onClick={() => setSure(false)}>
@@ -114,7 +122,7 @@ function DinnerForm({ b, bookings, google, onClose }: Props & { b: Booking }) {
 
   return (
     <>
-      <h2>Dinner at {b.name}</h2>
+      <h2>{mealAt(b.time)} at {b.name}</h2>
       <p className="muted">
         {b.city} · {shortDate(b.date)}, {clock(b.time)}
         {b.google_event_id ? " · on your Google Calendar" : ""}
@@ -181,15 +189,10 @@ function DinnerForm({ b, bookings, google, onClose }: Props & { b: Booking }) {
       )}
       {error && <p className="error">{error}</p>}
       <div className="confirm-actions">
-        <RemoveButton
-          label="Remove"
-          busy={busy}
-          onRemove={() => run(() => bookings.remove(b.id))}
-        />
         {b.venue_id && (
           <ShareButton
             what={{ venue: b.venue_id, date: b.date, time: b.time, party: b.party }}
-            title={`Dinner at ${b.name}`}
+            title={`${mealAt(b.time)} at ${b.name}`}
           />
         )}
         {google.connected && !b.google_event_id && (
@@ -203,11 +206,14 @@ function DinnerForm({ b, bookings, google, onClose }: Props & { b: Booking }) {
             Add to Google Calendar
           </button>
         )}
-        <button className="ghost" onClick={onClose}>
-          Close
-        </button>
+        <span className="gap" />
+        <RemoveButton
+          label="Remove"
+          busy={busy}
+          onRemove={() => run(() => bookings.remove(b.id))}
+        />
         <button
-          className="primary"
+          className="primary save"
           disabled={busy || !changed}
           onClick={() => save(clash.length > 0)}
         >
@@ -255,12 +261,11 @@ function OtherEvent({
         </p>
       )}
       {error && <p className="error">{error}</p>}
-      <div className="confirm-actions">
-        {ours && <RemoveButton label="Remove" busy={busy} onRemove={remove} />}
-        <button className="primary" onClick={onClose}>
-          Close
-        </button>
-      </div>
+      {ours && (
+        <div className="confirm-actions">
+          <RemoveButton label="Remove" busy={busy} onRemove={remove} />
+        </div>
+      )}
     </>
   );
 }

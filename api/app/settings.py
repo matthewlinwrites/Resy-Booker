@@ -45,6 +45,13 @@ class Settings(BaseSettings):
     # Who approves suggested restaurants: comma-separated account emails. Empty means nobody can.
     # Emails aren't verified at sign-up, so register these accounts before sharing the site.
     admin_emails: str = ""
+    # Production: serve the built web app (web/dist) from the API itself, so the site and the API
+    # share one address behind the tunnel. Empty in dev, where Vite serves the page.
+    web_dist: str = ""
+    # The interactive API docs (/docs, /openapi.json). Off in production.
+    api_docs: bool = True
+    # Failed sign-ins allowed per email in 15 minutes before it answers 429.
+    login_attempts: int = 10
 
 
 settings = Settings()

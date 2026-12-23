@@ -8,7 +8,7 @@ import CalendarView from "./CalendarView";
 import EventPopup, { type Opened } from "./EventPopup";
 import type { Google } from "./google";
 import ShareButton from "./ShareButton";
-import { clock, shortDate } from "./time";
+import { clock, mealAt, shortDate } from "./time";
 
 interface Props {
   google: Google;
@@ -32,7 +32,7 @@ export default function Events({
   return (
     <main className="events">
       <div className="events-head">
-        <h2>Booked dinners</h2>
+        <h2>Booked meals</h2>
         {/* Not connected: the calendar below asks, so there's one button for it. */}
         {google.status?.connected && (
           <div className="gcal muted small">
@@ -93,10 +93,10 @@ export default function Events({
                     time: b.time,
                     party: b.party,
                   }}
-                  title={`Dinner at ${b.name}`}
+                  title={`${mealAt(b.time)} at ${b.name}`}
                 />
               )}
-              <button className="ghost" onClick={() => onRemove(b)}>
+              <button className="primary" onClick={() => onRemove(b)}>
                 Remove
               </button>
             </div>

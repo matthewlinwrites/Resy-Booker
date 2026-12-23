@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import time
+from collections import defaultdict, deque
+
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import func, select
@@ -16,6 +19,7 @@ from app.auth import (
 )
 from app.infra.models import GoogleToken, User
 from app.routes.deps import Session
+from app.settings import settings
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 # Checked against when the email is unknown, so both failures take as long as each other.
@@ -80,13 +84,34 @@ async def register(body: RegisterIn, session: Session) -> AuthOut:
     return out
 
 
+# Failed sign-ins per email, for the last 15 minutes. In memory: one API process, and a restart
+# forgetting them is fine. Keyed by email, not IP: behind the tunnel every request comes from it.
+_WINDOW = 15 * 60
+_failures: dict[str, deque[float]] = defaultdict(deque)
+
+
+def _recent_failures(email: str, now: float) -> deque[float]:
+    q = _failures[email]
+    while q and q[0] <= now - _WINDOW:
+        q.popleft()
+    return q
+
+
 @router.post("/login")
 async def login(body: LoginIn, session: Session) -> AuthOut:
+    email, now = body.email.lower(), time.monotonic()
+    failures = _recent_failures(email, now)
+    if len(failures) >= settings.login_attempts:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS, "Too many tries. Wait 15 minutes and try again."
+        )
     user = await _by_email(session, body.email)
     # Same answer for an unknown email and a wrong password: don't reveal who has an account.
     ok = verify_password(body.password, user.hashed_password if user else _DUMMY_HASH)
     if user is None or not ok:
+        failures.append(now)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid email or password")
+    failures.clear()
     return AuthOut(token=create_access_token(user.id), user=await user_out(session, user))
 
 

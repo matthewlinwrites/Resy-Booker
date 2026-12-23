@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, type Booking, type BookingIn } from './api'
+import { mealAt } from './time'
 
 export type { Booking }
 
@@ -153,7 +154,7 @@ export function pacific(date: string, time: string): Date {
 }
 
 export function bookingCalendar(b: Booking) {
-  const title = `Dinner at ${b.name} (${b.party})`
+  const title = `${mealAt(b.time)} at ${b.name} (${b.party})`
   download(
     `${b.name}.ics`,
     ics(b.id, pacific(b.date, b.time), 120, title, `${b.name}, ${b.city}. Booked on Resy.`, b.resy_url ?? undefined),

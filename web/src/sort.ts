@@ -1,11 +1,11 @@
 import type { Venue } from './api'
 
 /**
- * 0 open at your time · 1 hours unknown (or a holiday) · 2 open that day but not at your time ·
- * 3 closed that day. Closed places fold away; fallbacks only ever show 0 and 1.
+ * 0 open at your time · 1 hours unknown or unconfirmed (or a holiday) · 2 open that day but not at your time ·
+ * 3 closed that day. Only 0 is listed as open; 1 is listed apart; 2 and 3 fold away.
  */
 export const rank = (v: Venue): 0 | 1 | 2 | 3 =>
-  v.for_date?.open_state === 'closed' ? 3 : v.for_date?.open_at_time === false ? 2 : v.for_date?.open_state === 'unknown' ? 1 : 0
+  v.for_date?.open_state === 'closed' ? 3 : v.for_date?.open_at_time === false ? 2 : v.for_date && v.for_date.open_at_time !== true ? 1 : 0
 
 export type SortBy = 'distance' | 'rating'
 

@@ -345,9 +345,13 @@ async def test_dismiss_discrepancy(client: httpx.AsyncClient, admin: dict[str, s
     assert again.status_code == 409
 
 
-async def test_metrics_endpoint(client: httpx.AsyncClient) -> None:
+async def test_metrics_endpoint(
+    client: httpx.AsyncClient, admin: dict[str, str], regular: dict[str, str]
+) -> None:
     await client.get("/healthz")
-    resp = await client.get("/metrics")
+    assert (await client.get("/metrics")).status_code == 401
+    assert (await client.get("/metrics", headers=regular)).status_code == 403
+    resp = await client.get("/metrics", headers=admin)
     assert resp.status_code == 200
     assert 'http_requests_total{method="GET",route="/healthz",status="200"}' in resp.text
 

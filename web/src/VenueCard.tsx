@@ -243,7 +243,7 @@ export default function VenueCard({ v, rating, date, time, party, selected, onOp
               {v.name}, {shortDate(date)} at {clock(clash.at)} overlaps with:
             </p>
             <ClashList items={clash.with} />
-            <p className="muted small">Counting 2 hours for dinner.</p>
+            <p className="muted small">Counting 2 hours for a meal.</p>
             <div className="confirm-actions">
               <button className="ghost" autoFocus onClick={() => setClash(null)}>
                 Don't save

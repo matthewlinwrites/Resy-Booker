@@ -2,9 +2,10 @@ import { useCallback, useEffect, useState } from 'react'
 import { api, type Booking, type CalendarItem } from './api'
 import { addDays, localDate, localIso } from './calendar'
 import { pacific } from './bookings'
+import { mealAt } from './time'
 
-/** How long we assume dinner takes; matches the event the server puts on Google Calendar. */
-export const DINNER_MINUTES = 120
+/** How long we assume a meal takes; matches the event the server puts on Google Calendar. */
+export const MEAL_MINUTES = 120
 
 /** Something you already have on that overlaps a dinner. */
 export interface Conflict {
@@ -27,7 +28,7 @@ export function findConflicts(
   ignore?: Booking,
 ): Conflict[] {
   const start = pacific(date, time).getTime()
-  const end = start + DINNER_MINUTES * 60_000
+  const end = start + MEAL_MINUTES * 60_000
   const out: (Conflict & { from: number })[] = []
   const add = (title: string, from: number, to: number) => {
     if (from < end && to > start) out.push({ title, when: `${clockAt(from)} – ${clockAt(to)}`, from })
@@ -35,7 +36,7 @@ export function findConflicts(
   for (const b of bookings) {
     if (b.id === ignore?.id) continue
     const from = pacific(b.date, b.time).getTime()
-    add(`Dinner at ${b.name}`, from, from + DINNER_MINUTES * 60_000)
+    add(`${mealAt(b.time)} at ${b.name}`, from, from + MEAL_MINUTES * 60_000)
   }
   // A booking and its own calendar event are one plan, not two.
   const ours = new Set([...bookings, ...(ignore ? [ignore] : [])].map((b) => b.google_event_id))

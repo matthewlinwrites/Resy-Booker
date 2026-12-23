@@ -100,3 +100,12 @@ def test_opening_reminder_starts_at_the_release_instant() -> None:
 def test_opening_without_a_time_zone_is_refused() -> None:
     with pytest.raises(ValueError):
         gc.event_body(gc.Opening("k", "X", date(2027, 1, 1), datetime(2026, 12, 23, 22, 0)))
+
+
+@pytest.mark.parametrize(
+    ("at", "meal"),
+    [("09:30", "Breakfast"), ("10:59", "Breakfast"), ("11:00", "Lunch"), ("15:30", "Lunch")]
+    + [("16:00", "Dinner"), ("21:30", "Dinner")],
+)
+def test_meal_follows_the_time(at: str, meal: str) -> None:
+    assert gc.meal_at(time.fromisoformat(at)) == meal

@@ -47,6 +47,8 @@ export interface ForDate {
   open_at_time: boolean | null;
   hours: string | null;
   hours_note: string | null;
+  holiday: string | null; // restaurants often close or change hours that day
+  closed_that_date: boolean; // announced by the restaurant for this very date
 }
 
 /** What can be booked right now, computed server-side in the venue's time zone. */

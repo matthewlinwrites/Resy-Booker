@@ -94,3 +94,19 @@ async def test_no_secret_means_sign_in_is_off(
         "/v1/auth/register", json={"email": "a@example.com", "password": "long enough"}
     )
     assert r.status_code == 503
+
+
+async def test_sign_in_slows_down_after_repeated_failures(
+    app_client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.routes import auth as auth_routes
+
+    monkeypatch.setattr(settings, "login_attempts", 3)
+    monkeypatch.setattr(auth_routes, "_failures", auth_routes.defaultdict(auth_routes.deque))
+    await register(app_client, "guess@example.com")
+    wrong = {"email": "guess@example.com", "password": "not-the-password"}
+    for _ in range(3):
+        assert (await app_client.post("/v1/auth/login", json=wrong)).status_code == 401
+    # Even the right password waits now: guessing can't continue at full speed.
+    right = {"email": "Guess@example.com", "password": "correct horse"}
+    assert (await app_client.post("/v1/auth/login", json=right)).status_code == 429

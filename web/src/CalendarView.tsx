@@ -4,6 +4,7 @@ import type { Booking } from './bookings'
 import { pacific } from './bookings'
 import { addDays, groupWeek, layoutDay, localIso, sameDay, startOfWeek, timeRange, weekTitle } from './calendar'
 import type { Google } from './google'
+import { mealAt } from './time'
 
 const HOUR = 44 // px per hour; keep in sync with .cal-hours in index.css
 const SCROLL_TO = 16 // open the grid at 4 PM: dinner is what this app is for
@@ -28,7 +29,7 @@ function localDinners(bookings: Booking[]): CalendarItem[] {
       const start = pacific(b.date, b.time)
       return {
         id: `local:${b.id}`,
-        summary: `Dinner at ${b.name} (${b.party}) · not on Google yet`,
+        summary: `${mealAt(b.time)} at ${b.name} (${b.party}) · not on Google yet`,
         start: start.toISOString(),
         end: new Date(start.getTime() + 2 * 3_600_000).toISOString(),
         all_day: false,
@@ -98,7 +99,7 @@ export default function CalendarView({ google, bookings, onOpen, version }: Prop
         <h2>Your calendar</h2>
         {google.status.configured ? (
           <>
-            <p className="muted">See your week next to your dinner plans. Connect Google Calendar to show it here.</p>
+            <p className="muted">See your week next to your restaurant plans. Connect Google Calendar to show it here.</p>
             <button className="primary" onClick={google.connect}>
               Connect Google Calendar
             </button>
@@ -204,7 +205,7 @@ export default function CalendarView({ google, bookings, onOpen, version }: Prop
       </ol>
 
       <p className="muted small cal-legend">
-        <span className="dot k-dinner" /> dinner booked here <span className="dot k-opening" /> tables open{' '}
+        <span className="dot k-dinner" /> booked here <span className="dot k-opening" /> tables open{' '}
         <span className="dot" /> rest of your calendar · times in your time zone
       </p>
     </div>

@@ -1,7 +1,13 @@
-export const TIMES = [
-  '11:30', '12:00', '12:30', '13:00', '13:30',
-  '17:00', '17:30', '18:00', '18:30', '19:00', '19:30', '20:00', '20:30', '21:00', '21:30',
-]
+/** Every half hour from 9:30 AM to 9:30 PM. */
+export const TIMES = Array.from({ length: 25 }, (_, i) => {
+  const m = 9 * 60 + 30 + i * 30
+  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+})
+
+/** What to call a booking at this time. Same cut-offs as meal_at in the API's google_calendar.py. */
+export function mealAt(time: string): 'Breakfast' | 'Lunch' | 'Dinner' {
+  return time < '11:00' ? 'Breakfast' : time < '16:00' ? 'Lunch' : 'Dinner'
+}
 
 export function isoDay(offset: number): string {
   return new Date(Date.now() + offset * 86_400_000).toLocaleDateString('en-CA') // YYYY-MM-DD, local

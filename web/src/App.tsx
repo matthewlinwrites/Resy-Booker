@@ -34,7 +34,8 @@ import { useConflicts } from "./conflicts";
 import VenueDetail from "./VenueDetail";
 import { clearShared, readShared } from "./share";
 import { compareVenues, rank } from "./sort";
-import { ratingsEnabled, useRatings } from "./ratings";
+import { withLiveHours } from "./hours";
+import { ratingsEnabled, useGooglePlaces } from "./ratings";
 import { bookable, clock, firstDay, isoDay, shortDate, timesFor } from "./time";
 
 type Tab = "find" | "places" | "events" | "approvals";
@@ -241,12 +242,22 @@ export default function App() {
       loadMine,
     );
 
+  const { ratings, hours } = useGooglePlaces([
+    ...venues,
+    ...planB,
+    ...(named ? [named] : []),
+    ...(tab === "places" ? mine.map((p) => p.venue) : []),
+  ]);
+  // Google's hours are live and know about holidays; ours cover about half the list.
+  const live = (v: Venue) =>
+    withLiveHours(v, hours[v.id], search.date, search.time, isoDay(0));
+
   // Plan B: when few places can actually seat you, show the closest ones that can, by distance.
   // Never a place that is closed that day or not open at your time: a fallback must be bookable.
   // The credit filter still applies: someone spending the credit has no use for a place without it.
-  const seatable = venues.filter((v) => rank(v) < 2).length;
+  const fewSeats = venues.filter((v) => rank(live(v)) < 2).length < 3;
   useEffect(() => {
-    if (!searched || seatable >= 3) {
+    if (!searched || !fewSeats) {
       setPlanB([]);
       return;
     }
@@ -257,29 +268,33 @@ export default function App() {
         if (stale) return;
         const shown = new Set(venues.map((v) => v.id));
         setPlanB(
-          page.items.filter((v) => !shown.has(v.id) && rank(v) < 2).slice(0, 5),
+          page.items.filter((v) => !shown.has(v.id) && rank(v) < 2).slice(0, 10), // Google's hours may rule some out
         );
       })
       .catch(() => {});
     return () => {
       stale = true;
     };
-  }, [searched, seatable, venues, query]);
+  }, [searched, fewSeats, venues, query]);
 
-  const ratings = useRatings([
-    ...venues,
-    ...planB,
-    ...(named ? [named] : []),
-    ...(tab === "places" ? mine.map((p) => p.venue) : []),
-  ]);
   const starsOk = (v: Venue) =>
     !refine.stars || (ratings[v.id]?.stars ?? 0) >= refine.stars;
   const stars = (v: Venue) => ratings[v.id]?.stars ?? 0;
   const byRating = refine.sort === "rating";
   const order = compareVenues(refine.sort ?? "distance", stars);
-  const open = venues.filter((v) => rank(v) < 3 && starsOk(v)).sort(order);
-  const closed = venues.filter((v) => rank(v) === 3 && starsOk(v));
-  const backup = planB.filter(starsOk).sort(order);
+  // Only places open at the chosen time count as results. Ones whose hours nobody has confirmed
+  // are listed apart, and the rest fold away.
+  const found = venues.map(live).filter(starsOk).sort(order);
+  const open = found.filter((v) => rank(v) === 0);
+  const unsure = found.filter((v) => rank(v) === 1);
+  const closed = found.filter((v) => rank(v) >= 2);
+  const backup = planB
+    .map(live)
+    .filter((v) => rank(v) < 2 && starsOk(v))
+    .sort((a, b) => rank(a) - rank(b) || order(a, b))
+    .slice(0, 5);
+  const checkingHours =
+    ratingsEnabled && venues.some((v) => hours[v.id] === undefined);
   const around = refine.miles
     ? `within ${refine.miles} mi of ${search.where}`
     : `in ${search.where}`;
@@ -373,7 +388,7 @@ export default function App() {
             {shortDate(search.date)}
           </h2>
           <ClashList items={clashes.now} />
-          <p className="muted small">Counting 2 hours for dinner.</p>
+          <p className="muted small">Counting 2 hours for a meal.</p>
           <div className="confirm-actions">
             <button
               className="ghost"
@@ -423,7 +438,7 @@ export default function App() {
           {shortDate(search.date)}
         </b>
         <ClashList items={clashes.now} />
-        <span className="muted">Counting 2 hours for dinner.</span>
+        <span className="muted">Counting 2 hours for a meal.</span>
       </div>
     ) : clashes.calendarFailed ? (
       <p className="muted small">
@@ -616,7 +631,7 @@ export default function App() {
                 {named && clashNote}
                 {named && (
                   <>
-                    <ul className="results">{card(named)}</ul>
+                    <ul className="results">{card(live(named))}</ul>
                     <p className="small">
                       Not working out?{" "}
                       <button
@@ -634,7 +649,7 @@ export default function App() {
                 )}
                 {named && ratings[named.id] && (
                   <p className="muted small attribution">
-                    Ratings from Google Maps
+                    Ratings and hours from Google Maps
                   </p>
                 )}
               </>
@@ -725,14 +740,14 @@ export default function App() {
                 {error && <p className="error">{error}</p>}
                 {open.length > 0 ? (
                   <p className="muted small">
-                    {open.length} {open.length === 1 ? "place" : "places"}{" "}
+                    {open.length} {open.length === 1 ? "place" : "places"} open{" "}
                     {around} · {shortDate(search.date)}, {clock(search.time)} ·{" "}
                     {search.party} {search.party === 1 ? "person" : "people"} ·{" "}
                     {byRating
                       ? "highest Google rating first"
                       : `nearest to ${search.where} center first`}
                   </p>
-                ) : refine.credit && closed.length + backup.length === 0 ? (
+                ) : refine.credit && unsure.length + closed.length + backup.length === 0 ? (
                   <p className="empty">
                     No matches {around} are marked as taking the Resy Credit.
                     Turn this filter off, check a place on Resy, then answer{" "}
@@ -741,9 +756,13 @@ export default function App() {
                   </p>
                 ) : (
                   <p className="empty">
-                    Nothing {around} at {clock(search.time)} on{" "}
+                    Nothing we know is open {around} at {clock(search.time)} on{" "}
                     {shortDate(search.date)}
-                    {backup.length > 0
+                    {checkingHours
+                      ? " yet. Checking opening hours…"
+                      : unsure.length > 0
+                      ? ". Check the hours of these first."
+                      : backup.length > 0
                       ? ", but these are close."
                       : ". Try another time or a wider distance."}
                   </p>
@@ -752,10 +771,21 @@ export default function App() {
                 {clashNote}
                 {clashModal}
                 <ul className="results">{open.map(card)}</ul>
+                {unsure.length > 0 && (
+                  <>
+                    <h3 className="planb">
+                      {checkingHours
+                        ? "Checking opening hours…"
+                        : "Hours not confirmed"}
+                    </h3>
+                    <ul className="results">{unsure.map(card)}</ul>
+                  </>
+                )}
                 {closed.length > 0 && (
                   <details className="closed">
                     <summary>
-                      {closed.length} closed on {shortDate(search.date)}
+                      {closed.length} not open at {clock(search.time)} on{" "}
+                      {shortDate(search.date)}
                     </summary>
                     <ul className="results">{closed.map(card)}</ul>
                   </details>
@@ -770,7 +800,7 @@ export default function App() {
                 )}
                 {anyRating && (
                   <p className="muted small attribution">
-                    Ratings from Google Maps
+                    Ratings and hours from Google Maps
                   </p>
                 )}
               </>
@@ -786,7 +816,7 @@ export default function App() {
                   ? named
                     ? [named]
                     : []
-                  : [...open, ...closed, ...backup]
+                  : [...open, ...unsure, ...closed, ...backup]
               }
               region={scope?.regions[0] ?? null}
               selectedId={selectedId}
@@ -820,7 +850,7 @@ export default function App() {
           error={mineError}
           places={places}
           onPut={putMine}
-          card={card}
+          card={(v) => card(live(v))}
         />
       )}
       {tab === "events" && (

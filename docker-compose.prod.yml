@@ -1,0 +1,27 @@
+# The production database, kept apart from dev: its own container, data volume and password.
+# Listens on 127.0.0.1 only: the API reaches it locally, and it's never exposed through the tunnel.
+#   make prod-db       start it
+#   make prod-migrate  bring its schema up to date
+name: resy-booker-prod
+
+services:
+  db:
+    image: postgres:16
+    container_name: resy-booker-prod-db
+    restart: unless-stopped
+    env_file: .env.prod # POSTGRES_PASSWORD, generated; never committed
+    environment:
+      POSTGRES_USER: resy_prod
+      POSTGRES_DB: resy_booker
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U resy_prod -d resy_booker"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  pgdata:

@@ -228,6 +228,11 @@ class Opening:
     resy_url: str | None = None
 
 
+def meal_at(at: time) -> str:
+    """Same cut-offs as mealAt in web/src/time.ts."""
+    return "Breakfast" if at < time(11) else "Lunch" if at < time(16) else "Dinner"
+
+
 def event_body(e: Dinner | Opening) -> dict[str, Any]:
     kind: Literal["dinner", "opening"]
     if isinstance(e, Dinner):
@@ -235,7 +240,7 @@ def event_body(e: Dinner | Opening) -> dict[str, Any]:
         start = datetime.combine(e.day, e.at, tzinfo=ZoneInfo(TZ))
         end = start + timedelta(minutes=e.minutes)
         people = "person" if e.party == 1 else "people"
-        summary = f"Dinner at {e.name} ({e.party})"
+        summary = f"{meal_at(e.at)} at {e.name} ({e.party})"
         lines = [f"Table for {e.party} {people} at {e.name}, {e.city}. Booked on Resy."]
         if e.resy_url:
             lines.append(f"Modify or cancel: {e.resy_url}")

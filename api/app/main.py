@@ -4,11 +4,14 @@ import time
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 import structlog
-from fastapi import FastAPI, Request, Response
+from fastapi import Depends, FastAPI, Request, Response
+from fastapi.staticfiles import StaticFiles
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 
+from app.auth import get_admin
 from app.domain.regions import get_regions
 from app.infra.db import make_engine, make_sessionmaker
 from app.infra.logging import configure_logging
@@ -55,6 +58,9 @@ def create_app() -> FastAPI:
             "Express."
         ),
         lifespan=lifespan,
+        docs_url="/docs" if settings.api_docs else None,
+        redoc_url="/redoc" if settings.api_docs else None,
+        openapi_url="/openapi.json" if settings.api_docs else None,
     )
 
     @app.middleware("http")
@@ -92,9 +98,16 @@ def create_app() -> FastAPI:
     app.include_router(credit_reports.router, prefix="/v1")
     app.include_router(my_places.router, prefix="/v1")
 
-    @app.get("/metrics", include_in_schema=False)
+    @app.get("/metrics", include_in_schema=False, dependencies=[Depends(get_admin)])
     async def metrics() -> Response:
         return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+    # Last, so every API route wins: the built web app for everything else ("/", assets).
+    if settings.web_dist:
+        dist = Path(settings.web_dist)
+        if not (dist / "index.html").is_file():
+            raise RuntimeError(f"WEB_DIST={dist} has no index.html: run `make web-build` first")
+        app.mount("/", StaticFiles(directory=dist, html=True), name="web")
 
     return app
 

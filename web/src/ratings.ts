@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import type { Venue } from './api'
+import type { LiveHours, Period } from './hours'
 
 /**
- * Google star ratings, fetched live in the browser with the Maps JavaScript API (Places, New).
+ * Google star ratings and opening hours, fetched live in the browser with the Maps JavaScript API (Places, New).
  *
  * Google's terms let us keep only the place ID. So the venue → place ID match is remembered in
  * localStorage, and the rating itself lives in memory for this page load only.
@@ -49,6 +50,9 @@ interface PlaceResult {
   rating?: number | null
   userRatingCount?: number | null
   googleMapsURI?: string | null
+  businessStatus?: string | null
+  regularOpeningHours?: { periods?: Period[] } | null
+  currentOpeningHours?: { periods?: Period[] } | null
   reviews?: {
     authorAttribution?: { displayName?: string | null; uri?: string | null; photoURI?: string | null } | null
     rating?: number | null
@@ -124,17 +128,31 @@ function saveId(venueId: string, placeId: string) {
   localStorage.setItem(IDS, JSON.stringify(ids))
 }
 
-const FIELDS = ['id', 'displayName', 'location', 'rating', 'userRatingCount', 'googleMapsURI']
+// Hours are billed in the same tier as ratings, so asking for both costs one lookup.
+const LIVE = ['rating', 'userRatingCount', 'googleMapsURI', 'businessStatus', 'regularOpeningHours', 'currentOpeningHours']
+const FIELDS = ['id', 'displayName', 'location', ...LIVE]
 /** A page-load cache that also survives Vite's live code refresh, which would otherwise empty it. */
 function pageCache<T>(name: string): Map<string, T> {
   const kept = import.meta.hot?.data as Record<string, Map<string, T>> | undefined
   return kept ? (kept[name] ??= new Map()) : new Map()
 }
 const memory = pageCache<Rating | null>('ratings')
+const hoursMemory = pageCache<LiveHours | null>('hours')
 
 function toRating(p: PlaceResult): Rating | null {
   if (p.rating == null || !p.userRatingCount) return null
   return { stars: p.rating, count: p.userRatingCount, url: p.googleMapsURI ?? null }
+}
+
+function toHours(p: PlaceResult): LiveHours {
+  const periods = (h?: { periods?: Period[] } | null) =>
+    h?.periods?.length ? h.periods.map(({ open, close }) => ({ open, close: close ?? null })) : null
+  return {
+    status: p.businessStatus ?? null,
+    regular: periods(p.regularOpeningHours),
+    // Shut all week still has an entry, just no periods: that's "closed", not "unknown".
+    current: periods(p.currentOpeningHours) ?? (p.currentOpeningHours && p.regularOpeningHours ? [] : null),
+  }
 }
 
 async function lookup(v: Venue): Promise<Rating | null> {
@@ -143,7 +161,8 @@ async function lookup(v: Venue): Promise<Rating | null> {
   if (known === NO_MATCH) return null
   if (known) {
     const p = new Place({ id: known })
-    await p.fetchFields({ fields: ['rating', 'userRatingCount', 'googleMapsURI'] })
+    await p.fetchFields({ fields: LIVE })
+    hoursMemory.set(v.id, toHours(p))
     return toRating(p)
   }
   if (v.lat == null || v.lng == null) return null // can't check a match without a pin
@@ -160,6 +179,7 @@ async function lookup(v: Venue): Promise<Rating | null> {
       sameName(v.name, p.displayName ?? ''),
   )
   saveId(v.id, hit ? hit.id : NO_MATCH)
+  if (hit) hoursMemory.set(v.id, toHours(hit))
   return hit ? toRating(hit) : null
 }
 
@@ -196,15 +216,17 @@ export async function loadReviews(v: Venue): Promise<Reviews | null> {
   return found
 }
 
-/** Ratings for the venues on screen: undefined = still loading, null = no confident match. */
-export function useRatings(venues: Venue[]): Record<string, Rating | null | undefined> {
+type ById<T> = Record<string, T | null | undefined>
+
+/** What Google says about the venues on screen: undefined = still loading, null = nothing. */
+export function useGooglePlaces(venues: Venue[]): { ratings: ById<Rating>; hours: ById<LiveHours> } {
   const [, bump] = useState(0)
   const ids = venues.map((v) => v.id).join(',')
 
   useEffect(() => {
     if (!KEY) return
     let alive = true
-    const todo = venues.filter((v) => !memory.has(v.id))
+    const todo = venues.filter((v) => !memory.has(v.id) || !hoursMemory.has(v.id))
     let i = 0
     const worker = async () => {
       while (alive && i < todo.length) {
@@ -215,6 +237,7 @@ export function useRatings(venues: Venue[]): Record<string, Rating | null | unde
           console.warn('rating lookup failed', v.name, e)
           memory.set(v.id, null)
         }
+        if (!hoursMemory.has(v.id)) hoursMemory.set(v.id, null)
         if (alive) bump((n) => n + 1)
       }
     }
@@ -225,5 +248,6 @@ export function useRatings(venues: Venue[]): Record<string, Rating | null | unde
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ids])
 
-  return Object.fromEntries(venues.map((v) => [v.id, memory.get(v.id)]))
+  const byId = <T,>(m: Map<string, T | null>) => Object.fromEntries(venues.map((v) => [v.id, m.get(v.id)]))
+  return { ratings: byId(memory), hours: byId(hoursMemory) }
 }

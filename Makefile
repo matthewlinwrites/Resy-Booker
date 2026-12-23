@@ -4,7 +4,8 @@ export TEST_DATABASE_URL ?= postgresql+asyncpg://resy:resy@localhost:5433/resy_b
 
 WEB := cd web &&
 
-.PHONY: install db up down migrate seed geocode worker api web web-build test test-unit test-web lint fmt typecheck stats
+.PHONY: install db up down migrate seed geocode worker api web web-build test test-unit test-web lint fmt typecheck stats \
+	prod-db prod-down prod-migrate prod-copy-from-dev prod-backup prod-psql prod-api prod-worker
 
 install:        ## Install Python + web deps
 	$(API) uv sync
@@ -62,3 +63,39 @@ typecheck:
 
 stats:
 	curl -s localhost:8000/v1/stats | python3 -m json.tool
+
+# ---- Production (the Cloudflare-hosted copy) ---------------------------------------------
+# Its own Postgres container (docker-compose.prod.yml) on 127.0.0.1:5434; password in .env.prod.
+# Every prod target takes DATABASE_URL from .env.prod, so none can touch the dev database.
+PROD_ENV := set -a && . ../.env.prod && set +a && export DATABASE_URL="$$PROD_DATABASE_URL" &&
+PROD_COMPOSE := docker compose -f docker-compose.prod.yml
+PROD_SQL := docker exec resy-booker-prod-db psql -U resy_prod -d resy_booker
+
+prod-db:        ## Start the production Postgres (separate container and data)
+	$(PROD_COMPOSE) up -d --wait
+
+prod-down:      ## Stop the production Postgres (its data stays in its volume)
+	$(PROD_COMPOSE) down
+
+prod-migrate:   ## Bring the production schema up to date
+	$(API) $(PROD_ENV) uv run alembic upgrade head
+
+prod-copy-from-dev: ## One-time: copy dev into prod (refuses if prod already has accounts, unless FORCE=1)
+	@n=$$($(PROD_SQL) -Atc "select count(*) from users" 2>/dev/null || echo 0); \
+	if [ "$$n" != "0" ] && [ "$(FORCE)" != "1" ]; then \
+	  echo "Prod already has $$n accounts; not overwriting. Run make prod-backup first, then FORCE=1."; exit 1; fi
+	docker exec resy-booker-db-1 pg_dump -U resy -d resy_booker -Fc --no-owner \
+	  | docker exec -i resy-booker-prod-db pg_restore -U resy_prod -d resy_booker --no-owner --clean --if-exists
+
+prod-backup:    ## Save a dated dump of prod to backups/ (gitignored)
+	mkdir -p backups
+	docker exec resy-booker-prod-db pg_dump -U resy_prod -d resy_booker -Fc > backups/prod-$$(date +%Y%m%d-%H%M%S).dump
+
+prod-psql:      ## Open psql on prod
+	docker exec -it resy-booker-prod-db psql -U resy_prod -d resy_booker
+
+prod-api:       ## API against prod on 127.0.0.1:8010 (no reload); the tunnel points here
+	$(API) $(PROD_ENV) uv run uvicorn app.main:app --host 127.0.0.1 --port 8010
+
+prod-worker:    ## Background worker against prod
+	$(API) $(PROD_ENV) uv run python -m app.infra.worker

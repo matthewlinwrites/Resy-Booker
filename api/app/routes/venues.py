@@ -53,6 +53,8 @@ class ForDateOut(BaseModel):
     open_at_time: bool | None = None  # open at the requested time
     hours: str | None = None  # that day's hours, e.g. "5:30 PM–9 PM"
     hours_note: str | None = None  # one line for the diner: "Closed Mondays", "Christmas Day: …"
+    holiday: str | None = None  # restaurants often close or change hours that day
+    closed_that_date: bool = False  # announced by the restaurant for this very date
 
 
 class VenueOut(BaseModel):
@@ -408,6 +410,8 @@ def _for_date(
         hours_note=o.reason
         if hours_field
         else (f"{o.holiday}: may be closed" if o.holiday else None),
+        holiday=o.holiday,
+        closed_that_date=o.closed_that_date,
     )
 
 

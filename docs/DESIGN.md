@@ -98,8 +98,8 @@ at sign-up.
 
 ## What's next
 
-1. Verify emails, then open sign-up to everyone.
-2. Lists that two people can edit together.
-3. More of California, one area at a time.
-4. Ask Resy for access, or for its list of restaurants that take the credit. That would replace most of the
-   manual checking.
+The roadmap is in the [README](../README.md#whats-next). Two things come before it:
+
+- **Verify emails,** then open sign-up to everyone.
+- **Ask Resy for access,** or for its list of restaurants that take the credit. That would replace most of the
+  manual checking.

@@ -28,7 +28,7 @@ services:
       - key: GOOGLE_CLIENT_SECRET
         sync: false # the rotated secret
       - key: WEB_URL
-        sync: false # https://resy-booker.onrender.com (or your own domain)
+        sync: false # https://resy-booker.com
       - key: GOOGLE_REDIRECT_URI
         sync: false # $WEB_URL/v1/google/callback, also added in Google Cloud
       - key: VITE_GOOGLE_MAPS_KEY

@@ -1,6 +1,6 @@
 # Resy Booker
 
-**Live: https://resy-booker.onrender.com** (no account needed to search)
+**Live: https://resy-booker.com** (no account needed to search)
 
 Finds a restaurant you can book on Resy between San Francisco and San Jose, for a date, time and party
 size. It shows which places are open then, sends you to Resy to book, and keeps your plans together with
@@ -24,8 +24,9 @@ Browser: React + TypeScript + MapLibre ──► FastAPI ──► Postgres 16
    │   reviews; live, never stored)           └─► background worker (Postgres job queue)
 ```
 
-One Docker container on Render serves the site, the API and the worker, next to a managed Postgres
-database (`render.yaml`, `Dockerfile`).
+One Docker container on Render serves the site, the API and the worker at resy-booker.com, next to a managed
+Postgres database (`render.yaml`, `Dockerfile`). GitHub runs every test on each push, and each push to
+`main` redeploys the site.
 
 **Where we went deep: trusting the data.** Every fact about a restaurant is stored as a separate claim with
 its source, method, evidence and date. Fixed rules pick the current answer (a person's check beats an
@@ -42,6 +43,14 @@ link or a Resy Credit badge, but nothing changes until an admin has checked it.
 - **One container** for the site, API and worker: simple and cheap. The worker is the first thing to split
   out at scale.
 - **Restaurants with a reported booking link are hidden** until checked: fewer results, but fewer dead ends.
+
+## Cost and scale
+
+- **Today:** one small always-on container and the smallest paid database.
+- **First cost to grow:** Google lookups. Ratings and hours are fetched for each restaurant on screen, reviews
+  only when someone opens one. Next steps: a daily cap on the key, and looking up only the cards in view.
+- **First limits to hit:** the worker shares the container with the site, and sign-in lockouts are kept in
+  memory. Both need splitting out before running a second copy.
 
 ## What's mocked, and what's cut
 

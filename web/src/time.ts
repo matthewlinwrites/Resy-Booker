@@ -13,6 +13,17 @@ export function isoDay(offset: number): string {
   return new Date(Date.now() + offset * 86_400_000).toLocaleDateString('en-CA') // YYYY-MM-DD, local
 }
 
+/**
+ * The date a new search starts on: today up to and including 5:00 PM local, tomorrow after that,
+ * when tonight is usually too late to find a table.
+ */
+export function defaultDay(now: Date = new Date()): string {
+  const minutes = now.getHours() * 60 + now.getMinutes()
+  const day = new Date(now)
+  if (minutes > 17 * 60) day.setDate(day.getDate() + 1)
+  return day.toLocaleDateString('en-CA') // YYYY-MM-DD, local
+}
+
 export function clock(t: string): string {
   const [h, m] = t.split(':').map(Number)
   return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`

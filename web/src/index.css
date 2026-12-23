@@ -414,3 +414,20 @@ button.cal-ev b, button.cal-ev span { flex: none; }
 /* Red is for Remove here, so saving is green. */
 .confirm-actions button.save, .confirm-actions button.save:hover { background: #1f7a45; border-color: #1f7a45; }
 .confirm-actions .gap { flex: 1; } /* sharing on the left, changes on the right */
+
+/* Landing pitch line under the headline */
+.landing .pitch { margin: -8px 0 0; text-align: center; color: var(--muted); font-size: 16px; }
+/* Nothing open: one-click ways out */
+.widen { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Phones: one column, no map (a sliver of map is worse than none); the restaurant panel covers
+   the screen with its own close button. */
+@media (max-width: 760px) {
+  .app { height: auto; min-height: 100vh; }
+  .explore { flex-direction: column; }
+  .sidebar { width: auto; border-right: none; overflow: visible; }
+  .map-wrap { display: none; }
+  .detail { position: fixed; inset: 0; width: auto; z-index: 1000; border-left: none; }
+  .searchbar { grid-template-columns: 1fr 1fr; min-width: 0; width: 100%; }
+  .landing { padding: 24px 16px; place-content: start stretch; }
+}

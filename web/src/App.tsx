@@ -37,7 +37,7 @@ import { clearShared, readShared } from "./share";
 import { compareVenues, rank } from "./sort";
 import { withLiveHours } from "./hours";
 import { ratingsEnabled, useGooglePlaces } from "./ratings";
-import { bookable, clock, firstDay, isoDay, shortDate, timesFor } from "./time";
+import { bookable, clock, defaultDay, firstDay, isoDay, shortDate, timesFor } from "./time";
 
 type Tab = "find" | "places" | "events" | "approvals";
 
@@ -90,7 +90,7 @@ export default function App() {
   const [shared] = useState(readShared);
   const [search, setSearch] = useState<Search>(before?.search ?? {
     where: "Mountain View",
-    date: shared?.date ?? isoDay(1),
+    date: shared?.date ?? defaultDay(),
     time: shared?.time ?? "19:00",
     party: shared?.party ?? 2,
   });
@@ -324,6 +324,18 @@ export default function App() {
     .slice(0, 5);
   const checkingHours =
     ratingsEnabled && venues.some((v) => hours[v.id] === undefined);
+  // A search with nothing open: one click to loosen it, so a dead end becomes the next step.
+  const narrowed =
+    refine.cuisine || refine.stars || refine.credit || refine.walkIns;
+  const wider = [5, 10, 25].find((m) => m > (refine.miles ?? 0));
+  const widen: [string, Refine][] = [
+    ...(narrowed
+      ? [["Clear filters", { miles: refine.miles, sort: refine.sort }] as [string, Refine]]
+      : []),
+    ...(wider
+      ? [[`Widen to ${wider} mi`, { ...refine, miles: wider }] as [string, Refine]]
+      : []),
+  ];
   const around = refine.miles
     ? `within ${refine.miles} mi of ${search.where}`
     : `in ${search.where}`;
@@ -658,6 +670,10 @@ export default function App() {
       {tab === "find" && !searched && (
         <main className="landing">
           <h2>Where are we eating?</h2>
+          <p className="pitch">
+            Plans fell through? Find what's open nearby, then check times on
+            Resy.
+          </p>
           {modes}
           {searchBar}
         </main>
@@ -795,6 +811,7 @@ export default function App() {
                     {byRating
                       ? "highest Google rating first"
                       : `nearest to ${search.where} center first`}
+                    {checkingHours && " · checking more opening hours…"}
                   </p>
                 ) : refine.credit && unsure.length + closed.length + backup.length === 0 ? (
                   <p className="empty">
@@ -815,6 +832,19 @@ export default function App() {
                       ? ", but these are close."
                       : ". Try another time or a wider distance."}
                   </p>
+                )}
+                {open.length === 0 && !checkingHours && widen.length > 0 && (
+                  <div className="widen">
+                    {widen.map(([label, next]) => (
+                      <button
+                        key={label}
+                        className="ghost"
+                        onClick={() => setRefine(next)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
                 )}
                 {booked}
                 {clashNote}

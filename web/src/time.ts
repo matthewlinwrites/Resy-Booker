@@ -89,6 +89,14 @@ export function firstDay(): string {
   return timesFor(today).length > 0 ? today : nextDay(today)
 }
 
+/**
+ * Whether a date typed into a date box is finished: browsers report partial years as
+ * "0002-12-22", "0020-12-22"… while someone types, and those must not count yet.
+ */
+export function completeDate(d: string, min: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(d) && d.slice(0, 4) >= min.slice(0, 4)
+}
+
 /** Pull a date and time forward so they are never in the past. */
 export function bookable(date: string, time: string): { date: string; time: string } {
   const min = firstDay()

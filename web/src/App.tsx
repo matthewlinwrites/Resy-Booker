@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   api,
   type Filters,
@@ -37,7 +37,8 @@ import { clearShared, readShared } from "./share";
 import { compareVenues, rank } from "./sort";
 import { withLiveHours } from "./hours";
 import { ratingsEnabled, useGooglePlaces } from "./ratings";
-import { bookable, clock, defaultDay, firstDay, isoDay, shortDate, timesFor } from "./time";
+import { DateField } from "./DateField";
+import { bookable, clock, defaultDay, isoDay, shortDate, timesFor } from "./time";
 
 type Tab = "find" | "places" | "events" | "approvals";
 
@@ -94,7 +95,9 @@ export default function App() {
     time: shared?.time ?? "19:00",
     party: shared?.party ?? 2,
   });
-  const [mode, setMode] = useState<Mode>(before?.mode ?? "browse");
+  const [mode, setMode] = useState<Mode>(
+    before?.mode ?? (shared ? "place" : "browse"),
+  );
   const [searched, setSearched] = useState(before?.searched ?? !!shared);
   const [places, setPlaces] = useState<PlaceName[]>([]);
   const [place, setPlace] = useState<PlaceName | null>(before?.place ?? null); // the restaurant they named
@@ -108,8 +111,14 @@ export default function App() {
   // Opened from a tab without the map: shown in a pop-up, so you stay where you were.
   const [popupId, setPopupId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(
-    before?.selectedId ?? shared?.venue ?? null,
+    // On a phone the panel covers the card, which has the date and the booking button.
+    before?.selectedId ??
+      (window.matchMedia("(max-width: 760px)").matches
+        ? null
+        : (shared?.venue ?? null)),
   );
+  // The shared restaurant, until the list of names arrives and it can be picked.
+  const sharedId = useRef(before ? null : (shared?.venue ?? null));
   useEffect(() => {
     if (shared) clearShared(); // a reload shouldn't re-open it
   }, [shared]);
@@ -175,7 +184,12 @@ export default function App() {
       .catch(() => {});
     api
       .venueNames()
-      .then(setPlaces)
+      .then((names) => {
+        setPlaces(names);
+        const theirs = names.find((p) => p.id === sharedId.current);
+        sharedId.current = null;
+        if (theirs) setPlace(theirs);
+      })
       .catch(() => {});
   }, [version]);
 
@@ -533,6 +547,7 @@ export default function App() {
     >
       {byName ? (
         <PlacePicker
+          key={places.length > 0 ? "ready" : "loading"} // a shared restaurant is picked once names load
           places={places}
           value={place}
           onPick={(p) => {
@@ -553,14 +568,10 @@ export default function App() {
       )}
       <label>
         <span>Date</span>
-        <input
-          type="date"
+        <DateField
           value={search.date}
-          min={firstDay()}
-          required
-          onChange={(e) =>
-            e.target.value &&
-            setSearch({ ...search, ...bookable(e.target.value, search.time) })
+          onChange={(date) =>
+            setSearch({ ...search, ...bookable(date, search.time) })
           }
         />
       </label>

@@ -430,4 +430,5 @@ button.cal-ev b, button.cal-ev span { flex: none; }
   .detail { position: fixed; inset: 0; width: auto; z-index: 1000; border-left: none; }
   .searchbar { grid-template-columns: 1fr 1fr; min-width: 0; width: 100%; }
   .landing { padding: 24px 16px; place-content: start stretch; }
+  .searchbar > .primary { grid-column: 1 / -1; padding: 12px; }
 }

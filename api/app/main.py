@@ -37,6 +37,15 @@ REQUESTS = Counter("http_requests_total", "HTTP requests", ["method", "route", "
 LATENCY = Histogram("http_request_seconds", "HTTP request latency", ["method", "route"])
 
 
+SECURITY_HEADERS = {
+    "Strict-Transport-Security": "max-age=31536000",  # browsers ignore it over plain http
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    # Other sites learn our address but not the path. Google's Maps key check needs the address.
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+}
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     configure_logging()
@@ -75,6 +84,14 @@ def create_app() -> FastAPI:
         REQUESTS.labels(request.method, path, response.status_code).inc()
         LATENCY.labels(request.method, path).observe(elapsed)
         response.headers["x-request-id"] = request_id
+        response.headers.update(SECURITY_HEADERS)
+        if response.status_code == 200 and not request.url.path.startswith("/v1/"):
+            # Built files have a content hash in their name; the page itself must be rechecked, or
+            # a browser could keep asking for files a redeploy has removed.
+            hashed = request.url.path.startswith("/assets/")
+            response.headers["Cache-Control"] = (
+                "public, max-age=31536000, immutable" if hashed else "no-cache"
+            )
         log.info(
             "http",
             method=request.method,

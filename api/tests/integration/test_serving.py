@@ -25,9 +25,14 @@ async def test_api_serves_the_built_web_app(
     ) as c:
         page = await c.get("/")
         assert page.status_code == 200 and "Resy Booker" in page.text
-        assert (await c.get("/assets/app.js")).text == "console.log(1)"
+        assert page.headers["cache-control"] == "no-cache"
+        assert page.headers["x-frame-options"] == "DENY"
+        asset = await c.get("/assets/app.js")
+        assert asset.text == "console.log(1)" and "immutable" in asset.headers["cache-control"]
         assert (await c.get("/healthz")).json() == {"status": "ok"}
-        assert (await c.get("/v1/regions")).headers["content-type"].startswith("application/json")
+        regions = (await c.get("/v1/regions")).headers
+        assert regions["content-type"].startswith("application/json")
+        assert regions["x-content-type-options"] == "nosniff" and "cache-control" not in regions
         assert (await c.get("/docs")).status_code == 404  # no API docs in production
 
 

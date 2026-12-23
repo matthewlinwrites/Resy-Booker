@@ -97,6 +97,24 @@ restaurant data is shared. Corrections and the review queue need an admin:
 ADMIN_EMAILS=you@example.com   # comma-separated; register these accounts before sharing the site
 ```
 
+## Hosting on Render
+
+`render.yaml` describes the whole hosted app: one Docker web service (the root `Dockerfile` builds
+the web app, then runs migrations, the API and the background worker in one container) and a managed
+Postgres 16 database on Render's private network. HTTPS and the `*.onrender.com` address come with it.
+
+1. Push this repo to GitHub. In Render: **New → Blueprint**, pick the repo, and fill in the values it
+   asks for (`sync: false` in `render.yaml`): the Google client ID and the rotated secret, the same
+   `GOOGLE_TOKEN_ENCRYPTION_KEY` as `api/.env`, `WEB_URL`, `GOOGLE_REDIRECT_URI`, `ALLOWED_EMAILS`,
+   `ADMIN_EMAILS`. `JWT_SECRET` is generated.
+2. Copy the data: in the database's **Networking** settings, add your IP to the allow list, put its
+   **External Database URL** in `.env.prod` as `RENDER_DATABASE_URL=...`, run `make render-copy`, then
+   remove your IP again.
+3. In Google Cloud, add `$WEB_URL/v1/google/callback` to the OAuth client's redirect URIs.
+
+Try the image locally first: `docker build -t resy-booker:prod .`, then run it with `DATABASE_URL` and
+the secrets set; it listens on `$PORT` (8000).
+
 ## Production database
 
 Production has its own Postgres container, separate from dev: `docker-compose.prod.yml`, container

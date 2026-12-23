@@ -1,0 +1,45 @@
+# Render Blueprint: the whole app on a public HTTPS URL.
+#   resy-booker     Docker web service (Dockerfile at the repo root): the web app, the API that
+#                   serves it, and the background worker; runs migrations on every start.
+#   resy-booker-db  Managed Postgres 16, reachable from the service over Render's private network.
+# Deploy: Render dashboard → New → Blueprint → pick this repo. Values marked sync: false are asked
+# for once in the dashboard (never committed). See README "Hosting on Render".
+services:
+  - type: web
+    name: resy-booker
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: starter # always on; the free plan sleeps after 15 idle minutes
+    region: oregon # closest to the Bay Area; keep the database in the same region
+    healthCheckPath: /readyz # 200 only when the database answers
+    autoDeploy: true # redeploy on every push to the default branch
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: resy-booker-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true # new random value; everyone signs in once after the move
+      - key: GOOGLE_TOKEN_ENCRYPTION_KEY
+        sync: false # the SAME key as api/.env, so copied Google connections still decrypt
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false # the rotated secret
+      - key: WEB_URL
+        sync: false # https://resy-booker.onrender.com (or your own domain)
+      - key: GOOGLE_REDIRECT_URI
+        sync: false # $WEB_URL/v1/google/callback, also added in Google Cloud
+      - key: ALLOWED_EMAILS
+        sync: false # who may create accounts, comma-separated
+      - key: ADMIN_EMAILS
+        sync: false # who sees Approvals
+
+databases:
+  - name: resy-booker-db
+    databaseName: resy_booker
+    user: resy
+    postgresMajorVersion: "16" # same as dev and the local prod copy
+    region: oregon
+    ipAllowList: [] # no outside access by default; add your IP briefly for the one-time data copy

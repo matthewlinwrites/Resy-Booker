@@ -1,10 +1,37 @@
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def asyncpg_url(url: str) -> str:
+    """Accept a database URL as hosts hand it out and make it one asyncpg understands.
+
+    Render, Neon and Supabase give ``postgres://`` or ``postgresql://`` with libpq options
+    (``sslmode=require``, ``channel_binding=require``); asyncpg wants ``postgresql+asyncpg://``
+    and ``ssl=require``, and rejects the libpq-only options.
+    """
+    parts = urlsplit(url)
+    if parts.scheme in ("postgres", "postgresql"):
+        parts = parts._replace(scheme="postgresql+asyncpg")
+    query = []
+    for k, v in parse_qsl(parts.query):
+        if k == "sslmode":
+            query.append(("ssl", v))
+        elif k != "channel_binding":
+            query.append((k, v))
+    return urlunsplit(parts._replace(query=urlencode(query)))
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     database_url: str = "postgresql+asyncpg://resy:resy@localhost:5433/resy_booker"
+
+    @field_validator("database_url")
+    @classmethod
+    def _asyncpg(cls, v: str) -> str:
+        return asyncpg_url(v)
     log_level: str = "INFO"
     log_json: bool = False
 

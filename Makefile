@@ -5,7 +5,7 @@ export TEST_DATABASE_URL ?= postgresql+asyncpg://resy:resy@localhost:5433/resy_b
 WEB := cd web &&
 
 .PHONY: install db up down migrate seed geocode worker api web web-build test test-unit test-web lint fmt typecheck stats \
-	prod-db prod-down prod-migrate prod-copy-from-dev prod-backup prod-psql prod-api prod-worker
+	prod-db prod-down prod-migrate prod-copy-from-dev prod-backup prod-psql prod-api prod-worker render-copy
 
 install:        ## Install Python + web deps
 	$(API) uv sync
@@ -99,3 +99,15 @@ prod-api:       ## API against prod on 127.0.0.1:8010 (no reload); the tunnel po
 
 prod-worker:    ## Background worker against prod
 	$(API) $(PROD_ENV) uv run python -m app.infra.worker
+
+# ---- Render (the hosted copy) ------------------------------------------------------------
+# Put Render's *External* Database URL in .env.prod as RENDER_DATABASE_URL=... (never in chat or git).
+PG_CLIENT := docker run --rm -i -e PGCONNECT_TIMEOUT=15 postgres:16
+
+render-copy:    ## One-time: copy the local prod database into Render (refuses if Render has accounts, unless FORCE=1)
+	@set -a && . ./.env.prod && set +a && test -n "$$RENDER_DATABASE_URL" || { echo "Add RENDER_DATABASE_URL to .env.prod first"; exit 1; }; \
+	n=$$($(PG_CLIENT) psql "$$RENDER_DATABASE_URL" -Atc "select count(*) from users" 2>/dev/null || echo 0); \
+	if [ "$$n" != "0" ] && [ "$(FORCE)" != "1" ]; then echo "Render already has $$n accounts; not overwriting (FORCE=1 to replace)."; exit 1; fi; \
+	docker exec resy-booker-prod-db pg_dump -U resy_prod -d resy_booker -Fc --no-owner --no-privileges \
+	  | $(PG_CLIENT) pg_restore -d "$$RENDER_DATABASE_URL" --no-owner --no-privileges --clean --if-exists; \
+	$(PG_CLIENT) psql "$$RENDER_DATABASE_URL" -Atc "select 'venues='||(select count(*) from venues)||' users='||(select count(*) from users)||' schema='||(select version_num from alembic_version)"

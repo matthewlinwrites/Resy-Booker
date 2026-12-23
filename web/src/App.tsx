@@ -13,6 +13,7 @@ import {
 } from "./api";
 import AddVenue from "./AddVenue";
 import Approvals from "./Approvals";
+import AuthPage from "./AuthPage";
 import {
   releaseReminder,
   upcoming,
@@ -63,22 +64,42 @@ interface Refine {
   sort?: "distance" | "rating";
 }
 
+/** What was on screen when someone was asked to sign in. Signing in restarts App; this puts it back. */
+interface Kept {
+  tab: Tab;
+  mode: Mode;
+  search: Search;
+  searched: boolean;
+  refine: Refine;
+  place: PlaceName | null;
+  selectedId: string | null;
+}
+let kept: Kept | null = null;
+
 export default function App() {
-  const [tab, setTab] = useState<Tab>("find");
+  const { user, logout, expired } = useAuth();
+  const [before] = useState(() => kept);
+  useEffect(() => {
+    kept = null;
+  }, []);
+  const [asking, setAsking] = useState<string | null>(
+    expired ? "Your session expired. Sign in again." : null,
+  );
+  const [tab, setTab] = useState<Tab>(before?.tab ?? "find");
   // Someone sent a Share link: open their restaurant, with their date, time and party.
   const [shared] = useState(readShared);
-  const [search, setSearch] = useState<Search>({
+  const [search, setSearch] = useState<Search>(before?.search ?? {
     where: "Mountain View",
     date: shared?.date ?? isoDay(1),
     time: shared?.time ?? "19:00",
     party: shared?.party ?? 2,
   });
-  const [mode, setMode] = useState<Mode>("browse");
-  const [searched, setSearched] = useState(!!shared);
+  const [mode, setMode] = useState<Mode>(before?.mode ?? "browse");
+  const [searched, setSearched] = useState(before?.searched ?? !!shared);
   const [places, setPlaces] = useState<PlaceName[]>([]);
-  const [place, setPlace] = useState<PlaceName | null>(null); // the restaurant they named
+  const [place, setPlace] = useState<PlaceName | null>(before?.place ?? null); // the restaurant they named
   const [placeVenue, setPlaceVenue] = useState<Venue | null>(null); // its answer for this date
-  const [refine, setRefine] = useState<Refine>({ miles: 10 }); // one city alone is often one restaurant
+  const [refine, setRefine] = useState<Refine>(before?.refine ?? { miles: 10 }); // one city alone is often one restaurant
   const [options, setOptions] = useState<Filters | null>(null);
   const [venues, setVenues] = useState<Venue[]>([]);
   const [planB, setPlanB] = useState<Venue[]>([]);
@@ -87,14 +108,14 @@ export default function App() {
   // Opened from a tab without the map: shown in a pop-up, so you stay where you were.
   const [popupId, setPopupId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(
-    shared?.venue ?? null,
+    before?.selectedId ?? shared?.venue ?? null,
   );
   useEffect(() => {
     if (shared) clearShared(); // a reload shouldn't re-open it
   }, [shared]);
   const [error, setError] = useState<string | null>(null);
-  const bookings = useBookings();
-  const google = useGoogle();
+  const bookings = useBookings(!!user);
+  const google = useGoogle(!!user);
   // The dinner you just booked from this search: a success, not a clash with itself.
   // It counts again once the search moves to another date or time.
   const [justBooked, setJustBooked] = useState<{
@@ -116,7 +137,13 @@ export default function App() {
     google.connected,
     fromThisSearch,
   );
-  const { user, logout } = useAuth();
+  // Searching needs no account; saving does. Undefined once signed in.
+  const askSignIn = user
+    ? undefined
+    : (why: string) => {
+        kept = { tab, mode, search, searched, refine, place, selectedId };
+        setAsking(why);
+      };
   const [version, setVersion] = useState(0); // bump to refetch after a write
   const refresh = useCallback(() => setVersion((n) => n + 1), []);
 
@@ -164,6 +191,7 @@ export default function App() {
       cuisine: refine.cuisine,
       resy_credit: refine.credit ? "eligible" : undefined,
       walk_ins: refine.walkIns || undefined,
+      link_reported: false, // until an admin has checked it, a broken link isn't a result
       ...overrides,
     }),
     [scope, search, refine],
@@ -234,9 +262,10 @@ export default function App() {
         ),
     [search.date, search.time, search.party],
   );
+  const signedIn = !!user;
   useEffect(() => {
-    loadMine();
-  }, [loadMine, version]);
+    if (signedIn) loadMine();
+  }, [loadMine, version, signedIn]);
   const putMine = (venueId: string, list: ListName | null) =>
     (list ? api.putMyPlace(venueId, list) : api.removeMyPlace(venueId)).then(
       loadMine,
@@ -352,7 +381,16 @@ export default function App() {
           if (calendarError) google.setNotice(calendarError);
         }}
         onCredit={(eligible) => api.reportCredit(v.id, eligible).then(refresh)}
-        onReportLink={(reason) => api.reportLink(v.id, reason).then(refresh)}
+        onReportLink={(reason) =>
+          api.reportLink(v.id, reason).then(() => {
+            // It leaves the results, so say why.
+            google.setNotice(
+              `Thanks. ${v.name} is out of search until we've checked its link.`,
+            );
+            refresh();
+          })
+        }
+        askSignIn={askSignIn}
         onRemind={(opensAt, url) =>
           google.connected
             ? google
@@ -590,10 +628,21 @@ export default function App() {
           )}
         </nav>
         <div className="who muted small">
-          {user?.display_name || user?.email} ·{" "}
-          <button className="link" onClick={logout}>
-            Sign out
-          </button>
+          {askSignIn ? (
+            <button
+              className="link"
+              onClick={() => askSignIn("Sign in to Resy Booker.")}
+            >
+              Sign in
+            </button>
+          ) : (
+            <>
+              {user?.display_name || user?.email} ·{" "}
+              <button className="link" onClick={logout}>
+                Sign out
+              </button>
+            </>
+          )}
         </div>
         {/* In the header so it shows on every tab: Google's sign-in returns you to Find a table. */}
         {google.notice && (
@@ -806,7 +855,7 @@ export default function App() {
               </>
             )}
             <div className="add-wrap">
-              <AddVenue onSuggested={loadApprovals} />
+              <AddVenue onSuggested={loadApprovals} askSignIn={askSignIn} />
             </div>
           </aside>
           <section className="map-wrap">
@@ -844,7 +893,50 @@ export default function App() {
           />
         </Modal>
       )}
-      {tab === "places" && (
+      {asking && !user && (
+        <Modal
+          label="Sign in"
+          onClose={() => {
+            kept = null;
+            setAsking(null);
+          }}
+        >
+          <AuthPage
+            why={asking}
+            onClose={() => {
+              kept = null;
+              setAsking(null);
+            }}
+          />
+        </Modal>
+      )}
+      {askSignIn && (tab === "places" || tab === "events") && (
+        <main className="signin">
+          <h2>
+            {tab === "places"
+              ? "Keep track of places"
+              : "Keep your bookings together"}
+          </h2>
+          <p className="muted">
+            {tab === "places"
+              ? "Save where you want to eat and where you've been."
+              : "Save what you booked, see your week, and get warned about clashes."}
+          </p>
+          <button
+            className="primary"
+            onClick={() =>
+              askSignIn(
+                tab === "places"
+                  ? "Sign in to see your places."
+                  : "Sign in to see your events.",
+              )
+            }
+          >
+            Sign in
+          </button>
+        </main>
+      )}
+      {tab === "places" && user && (
         <MyPlaces
           items={mine}
           error={mineError}
@@ -853,7 +945,7 @@ export default function App() {
           card={(v) => card(live(v))}
         />
       )}
-      {tab === "events" && (
+      {tab === "events" && user && (
         <Events
           google={google}
           bookings={bookings}

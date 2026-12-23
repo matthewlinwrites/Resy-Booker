@@ -153,6 +153,7 @@ export interface VenueFilters {
   status?: string;
   resy_credit?: string;
   has_discrepancies?: boolean;
+  link_reported?: boolean;
   near?: string;
   at?: string;
   miles?: number;
@@ -185,7 +186,7 @@ export const setToken = (t: string) => localStorage.setItem(TOKEN_KEY, t);
 export const clearToken = () => localStorage.removeItem(TOKEN_KEY);
 
 const expiredListeners = new Set<() => void>();
-/** Called when the server turns the session away (expired token): back to the sign-in page. */
+/** Called when the server turns the session away (expired token): asked to sign in again. */
 export function onSessionExpired(fn: () => void): () => void {
   expiredListeners.add(fn);
   return () => expiredListeners.delete(fn);

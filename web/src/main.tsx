@@ -3,15 +3,14 @@ import { createRoot } from 'react-dom/client'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import './index.css'
 import App from './App.tsx'
-import AuthPage from './AuthPage'
 import { AuthProvider } from './AuthProvider'
 import { useAuth } from './auth'
 
-/** Signed in: the app. Otherwise: sign in or create an account. */
+/** Anyone can search. The key gives each account (and signed-out visitors) a fresh app. */
 function Root() {
   const { user, isAuthLoading } = useAuth()
   if (isAuthLoading) return null
-  return user ? <App key={user.id} /> : <AuthPage />
+  return <App key={user?.id ?? 'visitor'} />
 }
 
 createRoot(document.getElementById('root')!).render(

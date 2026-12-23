@@ -160,6 +160,9 @@ async def search_venues(
         str | None, Query(description="release_rule status, e.g. verified, unverifiable")
     ] = None,
     has_discrepancies: bool | None = None,
+    link_reported: Annotated[
+        bool | None, Query(description="someone flagged the booking link, not checked yet")
+    ] = None,
     bbox: Annotated[str | None, Query(description="minLng,minLat,maxLng,maxLat")] = None,
     cuisine: Annotated[str | None, Query(description="cuisine group, e.g. Japanese")] = None,
     near: Annotated[str | None, Query(description="city to measure distance from")] = None,
@@ -227,6 +230,15 @@ async def search_venues(
             and_(Discrepancy.venue_id == Venue.id, Discrepancy.status == "open")
         )
         conds.append(open_exists if has_discrepancies else ~open_exists)
+    if link_reported is not None:
+        flagged = exists().where(
+            and_(
+                Discrepancy.venue_id == Venue.id,
+                Discrepancy.kind == "broken_link",
+                Discrepancy.status == "open",
+            )
+        )
+        conds.append(flagged if link_reported else ~flagged)
     if bbox:
         try:
             min_lng, min_lat, max_lng, max_lat = (float(x) for x in bbox.split(","))

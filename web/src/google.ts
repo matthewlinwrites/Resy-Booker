@@ -12,7 +12,7 @@ const NOTICES: Record<string, string> = {
  * After Google's sign-in the API sends the browser back with ?google=connected|cancelled|failed;
  * that becomes a one-time notice and is removed from the address bar.
  */
-export function useGoogle() {
+export function useGoogle(signedIn: boolean) {
   const [status, setStatus] = useState<GoogleStatus | null>(null)
   const [notice, setNotice] = useState<string | null>(() => {
     const flag = new URLSearchParams(window.location.search).get('google')
@@ -24,13 +24,13 @@ export function useGoogle() {
   }, [])
 
   useEffect(() => {
-    refresh()
+    if (signedIn) refresh()
     const url = new URL(window.location.href)
     if (url.searchParams.has('google')) {
       url.searchParams.delete('google')
       window.history.replaceState(null, '', url)
     }
-  }, [refresh])
+  }, [refresh, signedIn])
 
   const connect = async () => {
     try {

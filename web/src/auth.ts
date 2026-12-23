@@ -6,6 +6,8 @@ import type { User } from './api'
 export interface AuthContextType {
   user: User | null
   isAuthLoading: boolean
+  /** The server ended the session (not a sign-out): worth saying so. */
+  expired: boolean
   login: (email: string, password: string) => Promise<void>
   register: (email: string, password: string, displayName: string) => Promise<void>
   logout: () => void

@@ -56,7 +56,7 @@ export interface BookingStore {
 }
 
 /** The signed-in person's bookings, kept on the server so they follow them to any device. */
-export function useBookings(): BookingStore {
+export function useBookings(signedIn: boolean): BookingStore {
   const [items, setItems] = useState<Booking[]>([])
   const [error, setError] = useState<string | null>(null)
 
@@ -71,10 +71,11 @@ export function useBookings(): BookingStore {
   }, [])
 
   useEffect(() => {
+    if (!signedIn) return
     moveLegacyBookings()
       .catch(() => false) // try again next visit; the old list is only cleared after it's sent
       .finally(load)
-  }, [load])
+  }, [load, signedIn])
 
   const replace = (b: Booking) => setItems((xs) => [...xs.filter((x) => x.id !== b.id), b])
 

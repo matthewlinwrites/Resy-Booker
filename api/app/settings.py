@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     @classmethod
     def _asyncpg(cls, v: str) -> str:
         return asyncpg_url(v)
+
     log_level: str = "INFO"
     log_json: bool = False
 

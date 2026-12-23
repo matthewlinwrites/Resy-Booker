@@ -389,6 +389,11 @@ button.cal-ev b, button.cal-ev span { flex: none; }
 .clash ul { margin: 0; padding-left: 18px; }
 .ask.clash ul li { display: list-item; list-style: disc; padding: 0; margin: 0; border: none; border-radius: 0; background: none; }
 /* A question in a pop-up that has to be answered (e.g. a clash with your plans) */
+.modal .auth { min-height: 0; padding: 0; }
+.modal .auth-card { position: relative; max-width: none; border: 0; }
+.modal .auth-card > .close { position: absolute; top: 18px; right: 20px; }
+.signin { display: grid; place-content: center; justify-items: center; gap: 14px; padding: 80px 20px; text-align: center; }
+.signin h2, .signin p { margin: 0; }
 .modal .confirm { padding: 24px; }
 .modal .confirm .muted { color: #3f434b; } /* darker than elsewhere: it's what you're deciding on */
 .modal .confirm .small { font-size: 13px; }

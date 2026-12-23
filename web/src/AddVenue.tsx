@@ -11,7 +11,7 @@ const STATUS: Record<Submission['status'], string> = {
  * "Missing a place?" Paste its Resy link and address; we never open the link, only read it.
  * It goes to an admin, and shows up in search once they approve it.
  */
-export default function AddVenue({ onSuggested }: { onSuggested: () => void }) {
+export default function AddVenue({ onSuggested, askSignIn }: { onSuggested: () => void; askSignIn?: (why: string) => void }) {
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
   const [url, setUrl] = useState('')
@@ -26,7 +26,7 @@ export default function AddVenue({ onSuggested }: { onSuggested: () => void }) {
 
   if (!open)
     return (
-      <button className="link small" onClick={() => setOpen(true)}>
+      <button className="link small" onClick={() => (askSignIn ? askSignIn('Sign in to suggest a restaurant.') : setOpen(true))}>
         Missing a Resy restaurant? Suggest it
       </button>
     )

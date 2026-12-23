@@ -1,11 +1,9 @@
 import { useState, type FormEvent } from 'react'
 import { useAuth } from './auth'
-import { readShared } from './share'
 
 /** Sign in, or create an account. Each person has their own bookings and Google Calendar. */
-export default function AuthPage() {
+export default function AuthPage({ why, onClose }: { why: string; onClose: () => void }) {
   const { login, register } = useAuth()
-  const shared = readShared() !== null // opened from a Share link
   const [mode, setMode] = useState<'login' | 'register'>('login')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -33,8 +31,7 @@ export default function AuthPage() {
       <form className="auth-card" onSubmit={submit}>
         <h1>{creating ? 'Create your account' : 'Welcome back'}</h1>
         <p className="muted">
-          {shared && 'Someone shared a restaurant with you. '}
-          {creating ? 'Your bookings and calendar stay yours.' : 'Sign in to Resy Booker'}
+          {creating ? 'Your bookings and calendar stay yours.' : why}
         </p>
         {creating && (
           <label>
@@ -75,6 +72,10 @@ export default function AuthPage() {
             {creating ? 'Sign in' : 'Create an account'}
           </button>
         </p>
+        {/* Last, so the first field gets the focus; CSS puts it top right. */}
+        <button type="button" className="ghost close" onClick={onClose} aria-label="Close">
+          ✕
+        </button>
       </form>
     </div>
   )

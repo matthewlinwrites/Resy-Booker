@@ -31,6 +31,8 @@ interface Props {
   /** They saw (or didn't see) the Resy Credit badge. An admin checks before the mark changes. */
   onCredit: (eligible: boolean) => Promise<void>
   onReportLink: (reason: LinkProblem) => Promise<void>
+  /** Set when nobody is signed in: anything that saves asks them to sign in instead. */
+  askSignIn?: (why: string) => void
 }
 
 /**
@@ -38,7 +40,7 @@ interface Props {
  * your date isn't released yet, save a reminder for the minute it opens. We never show time
  * slots: those live only in Resy, and a made-up slot is worse than none.
  */
-export default function VenueCard({ v, rating, date, time, party, selected, onOpen, list, onList, onBooked, onCheck, onUnbook, onRemind, onCredit, onReportLink }: Props) {
+export default function VenueCard({ v, rating, date, time, party, selected, onOpen, list, onList, onBooked, onCheck, onUnbook, onRemind, onCredit, onReportLink, askSignIn }: Props) {
   const [logging, setLogging] = useState(false) // choosing a different time for a saved booking
   const [saved, setSaved] = useState<Booking | null>(null)
   const [saving, setSaving] = useState(false)
@@ -89,6 +91,7 @@ export default function VenueCard({ v, rating, date, time, party, selected, onOp
 
   /** Save, unless you already have something on then: ask first. */
   const book = async (t: string, replacing?: Booking) => {
+    if (askSignIn) return askSignIn('Sign in to save this to your events.')
     setSaving(true)
     setClash(null)
     const found = await onCheck(t, replacing)
@@ -124,7 +127,7 @@ export default function VenueCard({ v, rating, date, time, party, selected, onOp
             .join(' · ')}
         </span>
       </button>
-      <ListMark name={v.name} list={list} onList={onList} />
+      <ListMark name={v.name} list={list} onList={onList} askSignIn={askSignIn} />
       <CreditMark v={v} />
       {rating && (
         <a className="stars small" href={rating.url ?? undefined} target="_blank" rel="noreferrer">
@@ -215,7 +218,7 @@ export default function VenueCard({ v, rating, date, time, party, selected, onOp
                 href={url}
                 target="_blank"
                 rel="noreferrer"
-                onClick={() => setOnResy(needsCredit(v))}
+                onClick={() => setOnResy(!askSignIn && needsCredit(v))}
                 title={`Opens Resy on ${shortDate(date)} at ${clock(time)}, party of ${party}. This app can't see Resy's availability.`}
               >
                 Check times on Resy
@@ -265,7 +268,7 @@ export default function VenueCard({ v, rating, date, time, party, selected, onOp
       {askCredit && !logging && !v.credit_waiting && (
         <CreditQuestion name={v.name} onCredit={onCredit} onDone={() => setAskCredit(false)} />
       )}
-      {url && !logging && <LinkMark name={v.name} reported={v.link_reported} onReport={onReportLink} />}
+      {url && !logging && <LinkMark name={v.name} reported={v.link_reported} onReport={onReportLink} askSignIn={askSignIn} />}
     </li>
   )
 }
@@ -284,7 +287,7 @@ export function ClashList({ items }: { items: Conflict[] }) {
 }
 
 /** Want to try / Been. Pressing the one it's on takes it off. */
-function ListMark({ name, list, onList }: { name: string; list?: ListName; onList: Props['onList'] }) {
+function ListMark({ name, list, onList, askSignIn }: { name: string; list?: ListName } & Pick<Props, 'onList' | 'askSignIn'>) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const button = (which: ListName, label: string) => (
@@ -293,6 +296,7 @@ function ListMark({ name, list, onList }: { name: string; list?: ListName; onLis
       aria-pressed={list === which}
       disabled={busy}
       onClick={() => {
+        if (askSignIn) return askSignIn('Sign in to keep a list of places.')
         setBusy(true)
         setError(null)
         onList(list === which ? null : which)
@@ -320,14 +324,14 @@ const PROBLEMS: [LinkProblem, string][] = [
 ]
 
 /** Flag a booking link that doesn't work. Until an admin checks it, everyone sees a warning. */
-function LinkMark({ name, reported, onReport }: { name: string; reported: boolean; onReport: Props['onReportLink'] }) {
+function LinkMark({ name, reported, onReport, askSignIn }: { name: string; reported: boolean; onReport: Props['onReportLink'] } & Pick<Props, 'askSignIn'>) {
   const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   if (reported) return <p className="status wait">Someone reported this booking link as broken. We're checking it.</p>
   if (!asking) {
     return (
-      <button className="chip quiet" onClick={() => setAsking(true)} aria-label={`Report a broken link for ${name}`}>
+      <button className="chip quiet" onClick={() => (askSignIn ? askSignIn('Sign in to report a broken link.') : setAsking(true))} aria-label={`Report a broken link for ${name}`}>
         Link broken?
       </button>
     )

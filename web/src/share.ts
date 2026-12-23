@@ -1,7 +1,6 @@
 /**
  * Share a restaurant (and, for a booking, the date, time and party) as a link to this app.
- * Whoever opens it signs in with their own account and lands on that restaurant with the
- * search filled in. Nothing is stored: the link carries everything.
+ * Whoever opens it lands on that restaurant with the search filled in, no account needed. Nothing is stored: the link carries everything.
  */
 
 export interface Shared {

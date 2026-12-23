@@ -1,5 +1,8 @@
 # Pearl Dining Intelligence: 2-day build plan
 
+> **This is the original plan from Dec 19, 2026, kept for history.** The app changed a lot since.
+> See the [README](README.md) for what was built.
+
 **Goal:** a backend service that answers, for any Pearl restaurant:
 1. **Where** can I book it? (provider + canonical, dated deep link)
 2. **When** should I book? (release rule → exact `opens_at` for *my* dining date, in the venue's time zone)

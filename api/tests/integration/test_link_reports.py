@@ -67,6 +67,9 @@ async def test_report_then_replace_the_link(app_client: httpx.AsyncClient) -> No
     ]
     flagged = {v["name"]: v["link_reported"] for v in (await c.get("/v1/venues")).json()["items"]}
     assert flagged == {"Hono": True, "Other": False}
+    for asked, names in (("false", ["Other"]), ("true", ["Hono"])):  # search leaves out reported
+        page = (await c.get("/v1/venues", params={"link_reported": asked})).json()
+        assert [v["name"] for v in page["items"]] == names and page["total"] == 1
 
     url = f"/v1/link-reports/{rep['id']}/resolve"
     for link, code in (

@@ -40,6 +40,7 @@ databases:
   - name: resy-booker-db
     databaseName: resy_booker
     user: resy
+    plan: basic-256mb # smallest paid plan; free databases are deleted after a trial period
     postgresMajorVersion: "16" # same as dev and the local prod copy
     region: oregon
     ipAllowList: [] # no outside access by default; add your IP briefly for the one-time data copy

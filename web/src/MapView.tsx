@@ -13,7 +13,7 @@ import {
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import type { FeatureCollection } from 'geojson'
 import type { Region, Venue } from './api'
-import { STATUS_COLOR } from './format'
+import { openThen, type OpenThen } from './sort'
 
 // OpenFreeMap: free vector tiles built from OpenStreetMap data, no API key. The style carries the
 // required "© OpenMapTiles © OpenStreetMap contributors" attribution.
@@ -22,7 +22,10 @@ const STYLE_URL = 'https://tiles.openfreemap.org/styles/positron'
 setWorkerUrl(workerUrl)
 
 interface Props {
+  /** With opening hours already checked for the chosen time. */
   venues: Venue[]
+  /** The chosen time, e.g. "7:00 PM". */
+  at: string
   region: Region | null
   selectedId: string | null
   onSelect: (id: string) => void
@@ -31,7 +34,16 @@ interface Props {
 /** The selected pin: blue, which every common kind of color blindness still tells apart from the red buttons and gray pins. */
 const SELECTED = '#1a5fd0'
 
-function toGeoJSON(venues: Venue[], selectedId: string | null): FeatureCollection {
+/** Open is filled and dark, closed is pale, unconfirmed is hollow: they differ without color too. */
+const PIN: Record<OpenThen, { fill: string; ring: string; size: number; order: number }> = {
+  open: { fill: '#1f7a45', ring: '#ffffff', size: 6, order: 2 },
+  unsure: { fill: '#ffffff', ring: '#7d838d', size: 5, order: 1 },
+  closed: { fill: '#a3a8b0', ring: '#ffffff', size: 5, order: 0 },
+}
+const says = (state: OpenThen, at: string) =>
+  ({ open: `Open at ${at}`, unsure: 'Hours not confirmed', closed: `Not open at ${at}` })[state]
+
+function toGeoJSON(venues: Venue[], selectedId: string | null, at: string): FeatureCollection {
   return {
     type: 'FeatureCollection',
     features: venues
@@ -44,25 +56,28 @@ function toGeoJSON(venues: Venue[], selectedId: string | null): FeatureCollectio
           name: v.name,
           city: v.city,
           approx: v.geocode_source === 'city_centroid',
-          color: STATUS_COLOR[v.fields.release_rule?.status ?? 'none'],
+          ...PIN[openThen(v)],
+          says: says(openThen(v), at),
           selected: v.id === selectedId,
         },
       })),
   }
 }
 
-function popupContent(name: string, city: string, approx: boolean): HTMLElement {
+function popupContent(name: string, city: string, approx: boolean, state: string): HTMLElement {
   // Built from DOM nodes, not HTML strings, so venue names can't inject markup.
   const el = document.createElement('div')
   const title = document.createElement('strong')
   title.textContent = name
   const sub = document.createElement('div')
   sub.textContent = approx ? `${city} · approx. location` : city
-  el.append(title, sub)
+  const open = document.createElement('div')
+  open.textContent = state
+  el.append(title, sub, open)
   return el
 }
 
-export default function MapView({ venues, region, selectedId, onSelect }: Props) {
+export default function MapView({ venues, at, region, selectedId, onSelect }: Props) {
   const container = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MapLibreMap | null>(null)
   const onSelectRef = useRef(onSelect)
@@ -89,18 +104,19 @@ export default function MapView({ venues, region, selectedId, onSelect }: Props)
 
     map.on('style.load', () => {
       map.setProjection({ type: 'globe' })
-      map.addSource('venues', { type: 'geojson', data: toGeoJSON([], null) })
+      map.addSource('venues', { type: 'geojson', data: toGeoJSON([], null, '') })
       // Soft glow under each pin, then the pin itself.
       map.addLayer({
         id: 'venues-glow',
         type: 'circle',
         source: 'venues',
-        layout: { 'circle-sort-key': ['case', ['get', 'selected'], 1, 0] },
+        layout: { 'circle-sort-key': ['case', ['get', 'selected'], 9, ['get', 'order']] },
         paint: {
-          'circle-color': ['case', ['get', 'selected'], SELECTED, ['get', 'color']],
+          'circle-color': ['case', ['get', 'selected'], SELECTED, ['get', 'fill']],
           'circle-radius': ['case', ['get', 'selected'], 28, 11],
           'circle-blur': ['case', ['get', 'selected'], 0.6, 1],
-          'circle-opacity': ['case', ['get', 'selected'], 0.35, 0.45],
+          // Only open places glow, so they are what you notice first.
+          'circle-opacity': ['case', ['get', 'selected'], 0.35, ['==', ['get', 'order'], 2], 0.45, 0],
         },
       })
       map.addLayer({
@@ -108,12 +124,12 @@ export default function MapView({ venues, region, selectedId, onSelect }: Props)
         type: 'circle',
         source: 'venues',
         // The selected place sits on top, in blue, with a white ring.
-        layout: { 'circle-sort-key': ['case', ['get', 'selected'], 1, 0] },
+        layout: { 'circle-sort-key': ['case', ['get', 'selected'], 9, ['get', 'order']] },
         paint: {
-          'circle-color': ['case', ['get', 'selected'], SELECTED, ['get', 'color']],
-          'circle-radius': ['case', ['get', 'selected'], 11, 5],
-          'circle-stroke-color': '#ffffff',
-          'circle-stroke-width': ['case', ['get', 'selected'], 3.5, 1],
+          'circle-color': ['case', ['get', 'selected'], SELECTED, ['get', 'fill']],
+          'circle-radius': ['case', ['get', 'selected'], 11, ['get', 'size']],
+          'circle-stroke-color': ['case', ['get', 'selected'], '#ffffff', ['get', 'ring']],
+          'circle-stroke-width': ['case', ['get', 'selected'], 3.5, ['==', ['get', 'order'], 1], 1.5, 1],
         },
       })
       setReady(true)
@@ -130,7 +146,7 @@ export default function MapView({ venues, region, selectedId, onSelect }: Props)
       const p = f.properties ?? {}
       hover
         .setLngLat(f.geometry.coordinates as [number, number])
-        .setDOMContent(popupContent(String(p.name), String(p.city), Boolean(p.approx)))
+        .setDOMContent(popupContent(String(p.name), String(p.city), Boolean(p.approx), String(p.says)))
         .addTo(map)
     })
     map.on('mouseleave', 'venues', () => {
@@ -149,8 +165,8 @@ export default function MapView({ venues, region, selectedId, onSelect }: Props)
   // Push pins whenever results or the selection change.
   useEffect(() => {
     const src = mapRef.current?.getSource<GeoJSONSource>('venues')
-    if (ready && src) src.setData(toGeoJSON(venues, selectedId))
-  }, [ready, venues, selectedId])
+    if (ready && src) src.setData(toGeoJSON(venues, selectedId, at))
+  }, [ready, venues, selectedId, at])
 
   // Frame the result set when it changes (or the region, when there are no results).
   const key = venues.map((v) => v.id).join(',')
@@ -189,5 +205,28 @@ export default function MapView({ venues, region, selectedId, onSelect }: Props)
     }
   }, [ready, selectedId, selLat, selLng])
 
-  return <div ref={container} className="map" />
+  const shown = new Set(venues.map(openThen))
+  return (
+    <>
+      <div ref={container} className="map" />
+      {venues.length > 0 && (
+        <ul className="map-legend small" aria-label="What the dots mean">
+          {(['open', 'unsure', 'closed'] as const)
+            .filter((s) => shown.has(s))
+            .map((s) => (
+              <li key={s}>
+                <span style={{ background: PIN[s].fill, borderColor: s === 'unsure' ? PIN[s].ring : PIN[s].fill }} />
+                {says(s, at)}
+              </li>
+            ))}
+          {selected && (
+            <li>
+              <span style={{ background: SELECTED, borderColor: SELECTED }} />
+              Selected
+            </li>
+          )}
+        </ul>
+      )}
+    </>
+  )
 }

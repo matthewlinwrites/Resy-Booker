@@ -5,6 +5,7 @@ import { timeRange } from "./calendar";
 import { eventsOn, findConflicts, type Conflict } from "./conflicts";
 import type { Google } from "./google";
 import Modal from "./Modal";
+import RemoveConfirm, { RemoveBooking } from "./RemoveConfirm";
 import ShareButton from "./ShareButton";
 import { TIMES, clock, isoDay, mealAt, shortDate, timesFor } from "./time";
 import { ClashList } from "./VenueCard";
@@ -42,44 +43,12 @@ export default function EventPopup(props: Props) {
   );
 }
 
-/** Asks once more before removing, in place: there's no undo. */
-function RemoveButton({
-  label,
-  busy,
-  onRemove,
-}: {
-  label: string;
-  busy: boolean;
-  onRemove: () => void;
-}) {
-  const [sure, setSure] = useState(false);
-  if (!sure)
-    return (
-      <button
-        className="primary"
-        disabled={busy}
-        onClick={() => setSure(true)}
-      >
-        {label}
-      </button>
-    );
-  return (
-    <>
-      <button className="primary" disabled={busy} onClick={onRemove}>
-        Yes, remove it
-      </button>
-      <button className="ghost" disabled={busy} onClick={() => setSure(false)}>
-        Keep it
-      </button>
-    </>
-  );
-}
-
 function DinnerForm({ b, bookings, google, onClose }: Props & { b: Booking }) {
   const [date, setDate] = useState(b.date);
   const [time, setTime] = useState(b.time);
   const [party, setParty] = useState(b.party);
   const [clash, setClash] = useState<Conflict[]>([]);
+  const [removing, setRemoving] = useState(false); // asking first
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -120,6 +89,17 @@ function DinnerForm({ b, bookings, google, onClose }: Props & { b: Booking }) {
     if (d !== b.date && !open.includes(time)) setTime(open[0] ?? TIMES[0]);
   };
 
+  // Takes over the pop-up; "Keep it" brings the form back with any edits.
+  if (removing)
+    return (
+      <RemoveBooking
+        b={b}
+        busy={busy}
+        error={error}
+        onKeep={() => setRemoving(false)}
+        onRemove={() => run(() => bookings.remove(b.id))}
+      />
+    );
   return (
     <>
       <h2>{mealAt(b.time)} at {b.name}</h2>
@@ -207,11 +187,16 @@ function DinnerForm({ b, bookings, google, onClose }: Props & { b: Booking }) {
           </button>
         )}
         <span className="gap" />
-        <RemoveButton
-          label="Remove"
-          busy={busy}
-          onRemove={() => run(() => bookings.remove(b.id))}
-        />
+        <button
+          className="primary"
+          disabled={busy}
+          onClick={() => {
+            setError(null);
+            setRemoving(true);
+          }}
+        >
+          Remove
+        </button>
         <button
           className="primary save"
           disabled={busy || !changed}
@@ -232,6 +217,7 @@ function OtherEvent({
 }: Props & { it: CalendarItem }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [removing, setRemoving] = useState(false); // asking first
   const ours = it.kind === "opening" || it.kind === "dinner";
   const day = it.all_day ? it.start : new Date(it.start).toLocaleDateString("en-CA");
   const remove = () => {
@@ -248,6 +234,18 @@ function OtherEvent({
         setBusy(false);
       });
   };
+  if (removing)
+    return (
+      <RemoveConfirm
+        title={it.kind === "opening" ? "Remove this reminder?" : "Remove this event?"}
+        what={`${it.summary}, ${shortDate(day)}`}
+        effect="It comes off your Google Calendar. This can't be undone here."
+        busy={busy}
+        error={error}
+        onKeep={() => setRemoving(false)}
+        onRemove={remove}
+      />
+    );
   return (
     <>
       <h2>{it.summary}</h2>
@@ -263,7 +261,16 @@ function OtherEvent({
       {error && <p className="error">{error}</p>}
       {ours && (
         <div className="confirm-actions">
-          <RemoveButton label="Remove" busy={busy} onRemove={remove} />
+          <button
+            className="primary"
+            disabled={busy}
+            onClick={() => {
+              setError(null);
+              setRemoving(true);
+            }}
+          >
+            Remove
+          </button>
         </div>
       )}
     </>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Venue } from './api'
-import { compareVenues, rank } from './sort'
+import { compareVenues, openThen, rank } from './sort'
 
 type Open = 'open' | 'closed' | 'unknown'
 
@@ -25,6 +25,15 @@ describe('rank', () => {
 
   it('treats a venue with no per-date answer as open', () => {
     expect(rank({ ...venue('e', 1), for_date: null } as Venue)).toBe(0)
+  })
+})
+
+describe('openThen', () => {
+  it('groups places for the map as the list does', () => {
+    expect(openThen(venue('a', 1, 'open', true))).toBe('open')
+    expect(openThen(venue('b', 1, 'unknown'))).toBe('unsure')
+    expect(openThen(venue('c', 1, 'open', false))).toBe('closed')
+    expect(openThen(venue('d', 1, 'closed', false))).toBe('closed')
   })
 })
 

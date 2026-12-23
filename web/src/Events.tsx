@@ -7,6 +7,8 @@ import { useState } from "react";
 import CalendarView from "./CalendarView";
 import EventPopup, { type Opened } from "./EventPopup";
 import type { Google } from "./google";
+import Modal from "./Modal";
+import { RemoveBooking } from "./RemoveConfirm";
 import ShareButton from "./ShareButton";
 import { clock, mealAt, shortDate } from "./time";
 
@@ -16,7 +18,7 @@ interface Props {
   /** Booked dinners from today on, soonest first. */
   next: Booking[];
   onAddToGoogle: (b: Booking) => void;
-  onRemove: (b: Booking) => void;
+  onRemove: (b: Booking) => Promise<unknown>;
 }
 
 /** Your plans in one place: the dinners you've booked, then the week they sit in. */
@@ -28,6 +30,8 @@ export default function Events({
   onRemove,
 }: Props) {
   const [opened, setOpened] = useState<Opened | null>(null);
+  const [removing, setRemoving] = useState<Booking | null>(null); // asking first
+  const [busy, setBusy] = useState(false);
   const [version, setVersion] = useState(0); // bump to load the week again
   return (
     <main className="events">
@@ -96,7 +100,7 @@ export default function Events({
                   title={`${mealAt(b.time)} at ${b.name}`}
                 />
               )}
-              <button className="primary" onClick={() => onRemove(b)}>
+              <button className="primary" onClick={() => setRemoving(b)}>
                 Remove
               </button>
             </div>
@@ -109,6 +113,23 @@ export default function Events({
         version={version}
         onOpen={(item, booking) => setOpened(booking ? { booking } : { item })}
       />
+      {removing && (
+        <Modal label="Remove this booking?" onClose={() => !busy && setRemoving(null)}>
+          <div className="confirm">
+            <RemoveBooking
+              b={removing}
+              busy={busy}
+              onKeep={() => setRemoving(null)}
+              onRemove={async () => {
+                setBusy(true);
+                await onRemove(removing); // says so in the header if it fails
+                setBusy(false);
+                setRemoving(null);
+              }}
+            />
+          </div>
+        </Modal>
+      )}
       {opened && (
         <EventPopup
           opened={opened}

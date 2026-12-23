@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { TIMES, bookable, clock, completeDate, defaultDay, mealAt } from './time'
+import { TIMES, bookable, clock, completeDate, defaultSlot, mealAt } from './time'
 
 describe('TIMES', () => {
   it('runs every half hour from 9:30 AM to 9:30 PM', () => {
@@ -19,14 +19,20 @@ describe('TIMES', () => {
   })
 })
 
-describe('defaultDay', () => {
-  it('is today up to and including 5:00 PM', () => {
-    expect(defaultDay(new Date(2026, 11, 22, 9, 0))).toBe('2026-12-22')
-    expect(defaultDay(new Date(2026, 11, 22, 17, 0))).toBe('2026-12-22')
+describe('defaultSlot', () => {
+  const at = (h: number, m = 0) => ({ day: '2026-12-22', minutes: h * 60 + m })
+  it('is tonight at 7:00 while 7:00 is still ahead', () => {
+    expect(defaultSlot(at(9))).toEqual({ date: '2026-12-22', time: '19:00' })
+    expect(defaultSlot(at(18, 30))).toEqual({ date: '2026-12-22', time: '19:00' })
   })
-  it('is tomorrow after 5:00 PM, across month and year ends', () => {
-    expect(defaultDay(new Date(2026, 11, 22, 17, 1))).toBe('2026-12-23')
-    expect(defaultDay(new Date(2026, 11, 31, 20, 0))).toBe('2027-01-01')
+  it('bumps the time, not the day, once 7:00 is too soon', () => {
+    expect(defaultSlot(at(18, 45))).toEqual({ date: '2026-12-22', time: '19:30' })
+    expect(defaultSlot(at(20))).toEqual({ date: '2026-12-22', time: '20:30' })
+    expect(defaultSlot(at(21))).toEqual({ date: '2026-12-22', time: '21:30' })
+  })
+  it('moves to tomorrow at 7:00 only after the last slot, across a year end', () => {
+    expect(defaultSlot(at(21, 15))).toEqual({ date: '2026-12-23', time: '19:00' })
+    expect(defaultSlot({ day: '2026-12-31', minutes: 22 * 60 })).toEqual({ date: '2027-01-01', time: '19:00' })
   })
 })
 

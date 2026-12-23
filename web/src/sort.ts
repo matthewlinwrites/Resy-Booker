@@ -7,6 +7,10 @@ import type { Venue } from './api'
 export const rank = (v: Venue): 0 | 1 | 2 | 3 =>
   v.for_date?.open_state === 'closed' ? 3 : v.for_date?.open_at_time === false ? 2 : v.for_date && v.for_date.open_at_time !== true ? 1 : 0
 
+/** What the map says about a place at the chosen time. Same groups as the list beside it. */
+export type OpenThen = 'open' | 'unsure' | 'closed'
+export const openThen = (v: Venue): OpenThen => (['open', 'unsure', 'closed', 'closed'] as const)[rank(v)]
+
 export type SortBy = 'distance' | 'rating'
 
 /**

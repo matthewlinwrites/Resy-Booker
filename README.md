@@ -31,7 +31,27 @@ Postgres database (`render.yaml`, `Dockerfile`). GitHub runs every test on each 
 **Where we went deep: trusting the data.** Every fact about a restaurant is stored as a separate claim with
 its source, method, evidence and date. Fixed rules pick the current answer (a person's check beats an
 extracted fact, which beats an import), and disagreements go to a review queue. People can report a wrong
-link or a Resy Credit badge, but nothing changes until an admin has checked it.
+link or a Resy Credit badge; the stored facts change only after an admin has checked.
+
+## Design decisions
+
+- **Why San Francisco to San Jose?** I live in Mountain View, and this is where I'd actually use my Resy
+  Credit. Starting with an area I know also means I can tell when a result is wrong. Next would be other
+  parts of California, then the rest of the US, ideally with data straight from Resy's API if they give us
+  access. The region is already a setting, so the harder part of growing is keeping the data right.
+- **Two ways to search.** Sometimes you know the restaurant and only need a time; sometimes you only know
+  where and when. Each gets its own short form.
+- **Only places open at your time count as results.** A long list you can't use is worse than a short one.
+  Places with unconfirmed hours are listed separately.
+- **No account needed to search.** Signing in is asked for only when there's something to save.
+- **People report, an admin decides.** Anyone signed in can flag a wrong link or a Resy Credit badge. A
+  flagged link hides the restaurant from search until it's checked, but the facts themselves change only
+  when an admin confirms.
+- **Keep every source, never overwrite.** For eight restaurants we had release dates from both Pearl's dataset
+  and the restaurant's own website. Seven differed by exactly one day, which is why every fact here keeps its
+  source and disagreements get reviewed.
+
+More questions and answers, including what breaks first at scale: [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Trade-offs
 
@@ -59,9 +79,26 @@ link or a Resy Credit badge, but nothing changes until an admin has checked it.
   unchecked, which means unknown, not "no credit".
 - **Self-reported:** *I booked it* records what you tell it. The app can't see, make or cancel a reservation.
 - **Cut:** booking inside the app (needs Resy's permission), shared lists that two people edit
-  (prototype in `docs/future/shared-lists.patch`), other booking platforms, and other cities.
+  (prototype in `docs/future/shared-lists.patch`), other booking platforms, and other cities
+  (see [Design decisions](#design-decisions)).
 - **Known limits:** emails aren't verified at sign-up, and creating an account can be limited to invited
   emails. While Google's sign-in is in testing mode, only added testers can connect a calendar.
+
+## What's next
+
+1. **All of California: LA, Orange County, San Diego and the rest.** Areas are already defined in one place
+   (`api/app/domain/regions.py`), but two routes still name the Bay Area directly, and each new metro needs
+   its own restaurant import and checking. Google lookups grow with every restaurant on screen, so the daily
+   cap in [Cost and scale](#cost-and-scale) comes first.
+2. **Lists shared among friends.** "Want to try" lists that a group adds to and votes on. A working prototype
+   is in `docs/future/shared-lists.patch`. It was cut to keep the first version small.
+3. **Reviews written in the app.** This is what would bring people back. Google's terms don't allow keeping
+   Google reviews, but reviews written here are ours to keep and show. Tying a review to *I booked it* or
+   *Been* marks it as written by someone who ate there.
+4. **Rewards for writing reviews.** Perks at partner restaurants, such as a free dessert or priority on a
+   waitlist, for people who review regularly. The reward must be for writing a review, never for a good one,
+   and the review must say a reward was given: US rules on endorsements require that. Restaurants would sign
+   up as partners, which is also a way to make money.
 
 ## AI tools used
 

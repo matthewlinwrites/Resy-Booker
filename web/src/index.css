@@ -89,6 +89,10 @@ button.link { background: none; border: none; color: var(--link); padding: 0; te
 
 .map-wrap { flex: 1; position: relative; min-width: 0; }
 .map { position: absolute; inset: 0; background: #eef0f2; }
+.map-legend { position: absolute; left: 12px; bottom: 12px; margin: 0; padding: 8px 12px; list-style: none; display: flex; flex-wrap: wrap; gap: 4px 14px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; pointer-events: none; }
+.map-legend li { display: flex; align-items: center; gap: 8px; }
+.map-legend span { width: 10px; height: 10px; border: 2px solid; border-radius: 50%; }
 
 /* MapLibre popups and controls, dark */
 .maplibregl-popup-content {
@@ -432,3 +436,6 @@ button.cal-ev b, button.cal-ev span { flex: none; }
   .landing { padding: 24px 16px; place-content: start stretch; }
   .searchbar > .primary { grid-column: 1 / -1; padding: 12px; }
 }
+/* A fallback that breaks the search says how, so nothing is swapped quietly */
+.card .relaxed { margin: 2px 0 0; font-size: 12px; color: #8a5a00; background: #fff6e0;
+  border-radius: 6px; padding: 3px 8px; width: fit-content; }

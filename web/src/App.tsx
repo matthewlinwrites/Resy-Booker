@@ -38,7 +38,15 @@ import { compareVenues, rank } from "./sort";
 import { withLiveHours } from "./hours";
 import { ratingsEnabled, useGooglePlaces } from "./ratings";
 import { DateField } from "./DateField";
-import { bookable, clock, defaultDay, isoDay, shortDate, timesFor } from "./time";
+import { relaxed } from "./relaxed";
+import {
+  bookable,
+  clock,
+  defaultSlot,
+  isoDay,
+  shortDate,
+  timesFor,
+} from "./time";
 
 type Tab = "find" | "places" | "events" | "approvals";
 
@@ -89,11 +97,15 @@ export default function App() {
   const [tab, setTab] = useState<Tab>(before?.tab ?? "find");
   // Someone sent a Share link: open their restaurant, with their date, time and party.
   const [shared] = useState(readShared);
-  const [search, setSearch] = useState<Search>(before?.search ?? {
-    where: "Mountain View",
-    date: shared?.date ?? defaultDay(),
-    time: shared?.time ?? "19:00",
-    party: shared?.party ?? 2,
+  const [search, setSearch] = useState<Search>(() => {
+    if (before?.search) return before.search;
+    const start = defaultSlot(); // tonight while a table is realistic, else tomorrow at 7
+    return {
+      where: "Mountain View",
+      date: shared?.date ?? start.date,
+      time: shared?.time ?? (shared?.date ? "19:00" : start.time),
+      party: shared?.party ?? 2,
+    };
   });
   const [mode, setMode] = useState<Mode>(
     before?.mode ?? (shared ? "place" : "browse"),
@@ -311,7 +323,9 @@ export default function App() {
         if (stale) return;
         const shown = new Set(venues.map((v) => v.id));
         setPlanB(
-          page.items.filter((v) => !shown.has(v.id) && rank(v) < 2).slice(0, 10), // Google's hours may rule some out
+          page.items
+            .filter((v) => !shown.has(v.id) && rank(v) < 2)
+            .slice(0, 10), // Google's hours may rule some out
         );
       })
       .catch(() => {});
@@ -344,10 +358,20 @@ export default function App() {
   const wider = [5, 10, 25].find((m) => m > (refine.miles ?? 0));
   const widen: [string, Refine][] = [
     ...(narrowed
-      ? [["Clear filters", { miles: refine.miles, sort: refine.sort }] as [string, Refine]]
+      ? [
+          ["Clear filters", { miles: refine.miles, sort: refine.sort }] as [
+            string,
+            Refine,
+          ],
+        ]
       : []),
     ...(wider
-      ? [[`Widen to ${wider} mi`, { ...refine, miles: wider }] as [string, Refine]]
+      ? [
+          [`Widen to ${wider} mi`, { ...refine, miles: wider }] as [
+            string,
+            Refine,
+          ],
+        ]
       : []),
   ];
   const around = refine.miles
@@ -377,11 +401,12 @@ export default function App() {
         google.setNotice(`Couldn't remove ${b.name}: ${e.message}`),
       );
 
-  const card = (v: Venue) => {
+  const card = (v: Venue, why?: string[]) => {
     return (
       <VenueCard
         key={v.id}
         v={v}
+        relaxed={why}
         rating={ratings[v.id]}
         date={search.date}
         time={search.time}
@@ -824,7 +849,8 @@ export default function App() {
                       : `nearest to ${search.where} center first`}
                     {checkingHours && " · checking more opening hours…"}
                   </p>
-                ) : refine.credit && unsure.length + closed.length + backup.length === 0 ? (
+                ) : refine.credit &&
+                  unsure.length + closed.length + backup.length === 0 ? (
                   <p className="empty">
                     No matches {around} are marked as taking the Resy Credit.
                     Turn this filter off, check a place on Resy, then answer{" "}
@@ -838,10 +864,10 @@ export default function App() {
                     {checkingHours
                       ? " yet. Checking opening hours…"
                       : unsure.length > 0
-                      ? ". Check the hours of these first."
-                      : backup.length > 0
-                      ? ", but these are close."
-                      : ". Try another time or a wider distance."}
+                        ? ". Check the hours of these first."
+                        : backup.length > 0
+                          ? ", but these are close."
+                          : ". Try another time or a wider distance."}
                   </p>
                 )}
                 {open.length === 0 && !checkingHours && widen.length > 0 && (
@@ -860,7 +886,7 @@ export default function App() {
                 {booked}
                 {clashNote}
                 {clashModal}
-                <ul className="results">{open.map(card)}</ul>
+                <ul className="results">{open.map((v) => card(v))}</ul>
                 {unsure.length > 0 && (
                   <>
                     <h3 className="planb">
@@ -868,7 +894,7 @@ export default function App() {
                         ? "Checking opening hours…"
                         : "Hours not confirmed"}
                     </h3>
-                    <ul className="results">{unsure.map(card)}</ul>
+                    <ul className="results">{unsure.map((v) => card(v))}</ul>
                   </>
                 )}
                 {closed.length > 0 && (
@@ -877,15 +903,29 @@ export default function App() {
                       {closed.length} not open at {clock(search.time)} on{" "}
                       {shortDate(search.date)}
                     </summary>
-                    <ul className="results">{closed.map(card)}</ul>
+                    <ul className="results">{closed.map((v) => card(v))}</ul>
                   </details>
                 )}
                 {backup.length > 0 && (
                   <>
-                    {open.length > 0 && (
-                      <h3 className="planb">Also close by</h3>
-                    )}
-                    <ul className="results">{backup.map(card)}</ul>
+                    <h3 className="planb">
+                      {open.length > 0
+                        ? "Also close by"
+                        : "Close, but outside your search"}
+                    </h3>
+                    <ul className="results">
+                      {backup.map((v) =>
+                        card(
+                          v,
+                          relaxed(v, {
+                            cuisine: refine.cuisine,
+                            miles: refine.miles,
+                            where: search.where,
+                            walkIns: refine.walkIns,
+                          }),
+                        ),
+                      )}
+                    </ul>
                   </>
                 )}
                 {anyRating && (
@@ -904,10 +944,11 @@ export default function App() {
               venues={
                 mode === "place"
                   ? named
-                    ? [named]
+                    ? [live(named)]
                     : []
                   : [...open, ...unsure, ...closed, ...backup]
               }
+              at={clock(search.time)}
               region={scope?.regions[0] ?? null}
               selectedId={selectedId}
               onSelect={setSelectedId}

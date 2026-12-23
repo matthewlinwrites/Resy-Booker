@@ -33,6 +33,8 @@ interface Props {
   onReportLink: (reason: LinkProblem) => Promise<void>
   /** Set when nobody is signed in: anything that saves asks them to sign in instead. */
   askSignIn?: (why: string) => void
+  /** A fallback outside the search: how it differs (different cuisine, farther, …). */
+  relaxed?: string[]
 }
 
 /**
@@ -40,7 +42,7 @@ interface Props {
  * your date isn't released yet, save a reminder for the minute it opens. We never show time
  * slots: those live only in Resy, and a made-up slot is worse than none.
  */
-export default function VenueCard({ v, rating, date, time, party, selected, onOpen, list, onList, onBooked, onCheck, onUnbook, onRemind, onCredit, onReportLink, askSignIn }: Props) {
+export default function VenueCard({ v, rating, date, time, party, selected, onOpen, list, onList, onBooked, onCheck, onUnbook, onRemind, onCredit, onReportLink, askSignIn, relaxed }: Props) {
   const [logging, setLogging] = useState(false) // choosing a different time for a saved booking
   const [saved, setSaved] = useState<Booking | null>(null)
   const [saving, setSaving] = useState(false)
@@ -127,6 +129,9 @@ export default function VenueCard({ v, rating, date, time, party, selected, onOp
             .join(' · ')}
         </span>
       </button>
+      {relaxed && relaxed.length > 0 && (
+        <p className="relaxed">Outside your search: {relaxed.join(' · ')}</p>
+      )}
       <ListMark name={v.name} list={list} onList={onList} askSignIn={askSignIn} />
       <CreditMark v={v} />
       {rating && (

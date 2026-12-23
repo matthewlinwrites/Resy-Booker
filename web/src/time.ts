@@ -14,14 +14,20 @@ export function isoDay(offset: number): string {
 }
 
 /**
- * The date a new search starts on: today up to and including 5:00 PM local, tomorrow after that,
- * when tonight is usually too late to find a table.
+ * Where a new search starts. Plans fall through at 6 PM on the day, so it stays tonight for as
+ * long as a table is realistic: 7:00 PM if that is still ahead, else the next slot (8:00 PM at
+ * 7:15). Only once tonight's last slot has passed (after 9 PM) does it move to tomorrow at 7:00.
  */
-export function defaultDay(now: Date = new Date()): string {
-  const minutes = now.getHours() * 60 + now.getMinutes()
-  const day = new Date(now)
-  if (minutes > 17 * 60) day.setDate(day.getDate() + 1)
-  return day.toLocaleDateString('en-CA') // YYYY-MM-DD, local
+export function defaultSlot(now: { day: string; minutes: number } = nowPacific()): {
+  date: string
+  time: string
+} {
+  const left = TIMES.filter((t) => {
+    const [h, m] = t.split(':').map(Number)
+    return h * 60 + m >= now.minutes + LEAD_MINUTES
+  })
+  if (left.length === 0) return { date: nextDay(now.day), time: '19:00' }
+  return { date: now.day, time: left.includes('19:00') ? '19:00' : left[0] }
 }
 
 export function clock(t: string): string {

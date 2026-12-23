@@ -200,7 +200,7 @@ async def main(path: Path) -> None:
                     if pid.startswith("overture/")
                     else parse_tags(r.get("cuisine") or "")
                 )
-                if tags and pid:
+                if groups_for(tags) and pid:  # a tag like "restaurant" alone says nothing
                     if pid.startswith("overture/"):
                         # Overture Maps Places: CDLA-Permissive-2.0, ids are GERS ids.
                         kind_, url_, lic = (

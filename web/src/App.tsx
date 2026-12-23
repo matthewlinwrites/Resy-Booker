@@ -118,6 +118,11 @@ export default function App() {
   const [options, setOptions] = useState<Filters | null>(null);
   const [venues, setVenues] = useState<Venue[]>([]);
   const [planB, setPlanB] = useState<Venue[]>([]);
+  // Which search each list answers. Until the lists answer the search on screen, "nothing open"
+  // would be a guess, so the page says it is looking. Worked out on render, not in an effect, so
+  // not even one frame shows the wrong message.
+  const [venuesFor, setVenuesFor] = useState<unknown>(null);
+  const [planBFor, setPlanBFor] = useState<[unknown, unknown] | null>(null);
   const [stats, setStats] = useState<Stats | null>(null);
   const [scope, setScope] = useState<Scope | null>(null);
   // Opened from a tab without the map: shown in a pop-up, so you stay where you were.
@@ -239,7 +244,8 @@ export default function App() {
           setError(
             `Can't reach the API (is \`make api\` running?): ${err.message}`,
           ),
-      );
+      )
+      .finally(() => !stale && setVenuesFor(() => query));
     return () => {
       stale = true;
     };
@@ -328,11 +334,17 @@ export default function App() {
             .slice(0, 10), // Google's hours may rule some out
         );
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => !stale && setPlanBFor([venues, query]));
     return () => {
       stale = true;
     };
   }, [searched, fewSeats, venues, query]);
+  const loading = searched && mode === "browse" && venuesFor !== query;
+  const planBLoading =
+    searched &&
+    fewSeats &&
+    !(planBFor && planBFor[0] === venues && planBFor[1] === query);
 
   const starsOk = (v: Venue) =>
     !refine.stars || (ratings[v.id]?.stars ?? 0) >= refine.stars;
@@ -839,7 +851,12 @@ export default function App() {
                   </button>
                 </div>
                 {error && <p className="error">{error}</p>}
-                {open.length > 0 ? (
+                {loading || (open.length === 0 && planBLoading) ? (
+                  <p className="empty">
+                    Looking for places open {around} at {clock(search.time)} on{" "}
+                    {shortDate(search.date)}…
+                  </p>
+                ) : open.length > 0 ? (
                   <p className="muted small">
                     {open.length} {open.length === 1 ? "place" : "places"} open{" "}
                     {around} · {shortDate(search.date)}, {clock(search.time)} ·{" "}
@@ -870,19 +887,23 @@ export default function App() {
                           : ". Try another time or a wider distance."}
                   </p>
                 )}
-                {open.length === 0 && !checkingHours && widen.length > 0 && (
-                  <div className="widen">
-                    {widen.map(([label, next]) => (
-                      <button
-                        key={label}
-                        className="ghost"
-                        onClick={() => setRefine(next)}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                )}
+                {open.length === 0 &&
+                  !loading &&
+                  !planBLoading &&
+                  !checkingHours &&
+                  widen.length > 0 && (
+                    <div className="widen">
+                      {widen.map(([label, next]) => (
+                        <button
+                          key={label}
+                          className="ghost"
+                          onClick={() => setRefine(next)}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 {booked}
                 {clashNote}
                 {clashModal}

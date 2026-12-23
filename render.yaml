@@ -31,6 +31,8 @@ services:
         sync: false # https://resy-booker.onrender.com (or your own domain)
       - key: GOOGLE_REDIRECT_URI
         sync: false # $WEB_URL/v1/google/callback, also added in Google Cloud
+      - key: VITE_GOOGLE_MAPS_KEY
+        sync: false # the browser Maps key from web/.env.local (ratings and opening hours); used at build time
       - key: ALLOWED_EMAILS
         sync: false # who may create accounts, comma-separated
       - key: ADMIN_EMAILS

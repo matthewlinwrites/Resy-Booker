@@ -8,6 +8,11 @@ WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --legacy-peer-deps
 COPY web/ ./
+# Browser key for Google ratings and opening hours. It ends up in the page's JavaScript by design,
+# so it is protected by its HTTP-referrer restriction in Google Cloud, not by secrecy. Render passes
+# the service's environment variables to the build as build args.
+ARG VITE_GOOGLE_MAPS_KEY=""
+ENV VITE_GOOGLE_MAPS_KEY=$VITE_GOOGLE_MAPS_KEY
 RUN npm run build
 
 # 2. The API, with the built page next to it.

@@ -5,7 +5,7 @@ export TEST_DATABASE_URL ?= postgresql+asyncpg://resy:resy@localhost:5433/resy_b
 WEB := cd web &&
 
 .PHONY: install db up down migrate seed geocode worker api web web-build test test-unit test-web lint fmt typecheck stats \
-	prod-db prod-down prod-migrate prod-copy-from-dev prod-backup prod-psql prod-api prod-worker render-copy
+	prod-db prod-down prod-migrate prod-copy-from-dev prod-backup prod-psql prod-api prod-worker render-url render-copy
 
 install:        ## Install Python + web deps
 	$(API) uv sync
@@ -103,6 +103,11 @@ prod-worker:    ## Background worker against prod
 # ---- Render (the hosted copy) ------------------------------------------------------------
 # Put Render's *External* Database URL in .env.prod as RENDER_DATABASE_URL=... (never in chat or git).
 PG_CLIENT := docker run --rm -i -e PGCONNECT_TIMEOUT=15 postgres:16
+
+render-url:     ## Save Render's External Database URL from the clipboard into .env.prod (never printed)
+	@u="$$(pbpaste)"; case "$$u" in postgres://*|postgresql://*) ;; *) echo "The clipboard doesn't hold a database address. Click the copy icon on Render's External Database URL first."; exit 1;; esac; \
+	grep -v '^RENDER_DATABASE_URL=' .env.prod > .env.prod.tmp; printf 'RENDER_DATABASE_URL=%s\n' "$$u" >> .env.prod.tmp; \
+	mv .env.prod.tmp .env.prod; chmod 600 .env.prod; echo "Saved RENDER_DATABASE_URL to .env.prod"
 
 render-copy:    ## One-time: copy the local prod database into Render (refuses if Render has accounts, unless FORCE=1)
 	@set -a && . ./.env.prod && set +a && test -n "$$RENDER_DATABASE_URL" || { echo "Add RENDER_DATABASE_URL to .env.prod first"; exit 1; }; \
